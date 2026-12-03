@@ -160,6 +160,7 @@ func newDecisionFixtureConfigured(t *testing.T, tracer trace.Tracer, configure f
 	cfg.ModelList[len(cfg.ModelList)-1].Decision.Modalities = []string{"text", "image", "audio", "video"}
 	add("gemini", "gemini-decision-1", "gemini")
 	cfg.ModelList[len(cfg.ModelList)-1].Decision.Path = "/gemini"
+	cfg.ModelList[len(cfg.ModelList)-1].Decision.Modalities = []string{"text", "image", "audio", "video"}
 	cfg.ModelList[len(cfg.ModelList)-1].Decision.ExtraBody = map[string]any{"operator_field": "hidden-from-discovery"}
 	cfg.ModelList = append(cfg.ModelList, config.ModelConfig{ModelName: "chat", LiteLLMParams: config.LiteLLMParams{Model: "openai/chat", APIKey: "deployment-only", APIBase: upstream.URL + "/v1"}})
 	cfg.ProviderPools = []config.ProviderPool{{Name: "capped", BudgetCapDaily: 0.1, Members: []config.PoolMember{{ModelName: "budgeted", Weight: 1}}}, {Name: "mixed", Strategy: "round-robin", Members: []config.PoolMember{{ModelName: "text-only", Weight: 1}, {ModelName: "jev", Weight: 1}, {ModelName: "chat", Weight: 1}}}}
@@ -262,7 +263,12 @@ func TestDecisionDiscoveryAndDisabledSnippets(t *testing.T) {
 // Google's usage names with the deployment's declared price.
 func TestGeminiDecisionEndToEnd(t *testing.T) {
 	f := newDecisionFixture(t)
-	status, header, body := f.request(t, "POST", "/v1/decisions", decisionBody("gemini"), "master-only", false)
+	request := `{"model":"gemini","input":[{"role":"user","content":[
+		{"type":"input_text","text":"ticket"},
+		{"type":"input_audio","audio_url":"https://media.example.test/ticket.WAV?sig=123"},
+		{"type":"input_video","video_url":"data:video/mp4;base64,eA=="}
+	]}],"questions":[{"name":"urgent","type":"predicate","instructions":"Urgent?"}]}`
+	status, header, body := f.request(t, "POST", "/v1/decisions", request, "master-only", false)
 	if status != 200 || !strings.Contains(string(body), `"type":"predicate"`) || !strings.Contains(string(body), `"name":"urgent"`) || !strings.Contains(string(body), `"model":"gemini-decision-1"`) {
 		t.Fatalf("decisions route: %d %s", status, body)
 	}
@@ -271,8 +277,13 @@ func TestGeminiDecisionEndToEnd(t *testing.T) {
 		t.Fatalf("cost from Gemini usage = %q, want 0.11", cost)
 	}
 	sent := <-f.captured
-	if sent["input"] != "ticket" || sent["state"] != nil || sent["operator_field"] != "hidden-from-discovery" || sent["session_id"] != nil {
+	if sent["state"] != nil || sent["operator_field"] != "hidden-from-discovery" || sent["session_id"] != nil {
 		t.Fatalf("upstream Gemini body: %v", sent)
+	}
+	input, err := json.Marshal(sent["input"])
+	wantInput := `[{"text":"ticket","type":"text"},{"mime_type":"audio/wav","type":"audio","uri":"https://media.example.test/ticket.WAV?sig=123"},{"data":"eA==","mime_type":"video/mp4","type":"video"}]`
+	if err != nil || string(input) != wantInput {
+		t.Fatalf("upstream Gemini input = %s, want %s (%v)", input, wantInput, err)
 	}
 	if _, isMap := sent["questions"].(map[string]any); !isMap {
 		t.Fatalf("Gemini questions must be a named object: %v", sent["questions"])

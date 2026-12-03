@@ -157,10 +157,12 @@ func TestGeminiRejectsWhatItCannotCarry(t *testing.T) {
 	for name, c := range map[string]struct{ body, format, want string }{
 		"transcript":      {`{"model":"m","input":[{"role":"system","content":"be strict"},{"role":"user","content":"hi"}],` + q + `}`, model.DecisionsFormat, ""},
 		"transcript+img":  {`{"model":"m","input":[{"role":"assistant","content":"hi"},{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,` + pngBase64 + `"}]}],` + q + `}`, model.DecisionsFormat, "multi-role"},
+		"transcript+wav":  {`{"model":"m","input":[{"role":"system","content":"be strict"},{"role":"user","content":[{"type":"input_audio","audio_url":"https://x.test/clip.wav"}]}],` + q + `}`, model.DecisionsFormat, "multi-role"},
 		"tool call":       {`{"model":"m","input":[{"type":"function_call","call_id":"1","name":"f","arguments":"{}"}],` + q + `}`, model.DecisionsFormat, "native Decisions transport"},
 		"image detail":    {`{"model":"m","input":[{"role":"user","content":[{"type":"input_image","image_url":"https://x.test/a.png","detail":"high"}]}],` + q + `}`, model.DecisionsFormat, "detail"},
 		"untyped url":     {`{"model":"m","input":[{"role":"user","content":[{"type":"input_image","image_url":"https://x.test/download?id=4"}]}],` + q + `}`, model.DecisionsFormat, "never fetched"},
 		"plain http":      {`{"model":"m","input":[{"role":"user","content":[{"type":"input_image","image_url":"http://x.test/a.png"}]}],` + q + `}`, model.DecisionsFormat, "HTTPS"},
+		"wrong video":     {`{"model":"m","input":[{"role":"user","content":[{"type":"input_video","video_url":"data:audio/wav;base64,eA=="}]}],` + q + `}`, model.DecisionsFormat, "audio/wav"},
 		"extension":       {`{"model":"m","input":"x","prompt_cache_key":"k",` + q + `}`, model.DecisionsFormat, "prompt_cache_key"},
 		"no instructions": {`{"model":"m","input":"x","questions":[{"type":"choice","choices":[{"value":"a"},{"value":"b"}]}]}`, model.DecisionsFormat, "instructions"},
 		"assets":          {`{"model":"m","state":"x","assets":{"p":{"type":"image","format":"png","data_base64":"` + pngBase64 + `"}},"questions":{"a":{"type":"noul","instructions":"?"}}}`, model.SystemOneFormat, "assets"},
@@ -230,11 +232,46 @@ func TestGraniteSwitchPlugin(t *testing.T) {
 		t.Fatalf("Granite request=%v diagnostics=%v", u.body, diagnostics)
 	}
 
+	// Decisions callers can also use the documented System One deployment.
+	u.reply = strings.Replace(u.reply, `"queue":`, `"q_0":`, 1)
+	out, _ = decide(t, p, `{"model":"alias","input":"Payouts failed","questions":[{"name":"queue","type":"choice","instructions":"Which team?","choices":[{"value":"payments","description":"Payout failures"},{"value":"account","description":"Login issues"}]}]}`, model.DecisionsFormat)
+	answer := out["answers"].([]any)[0].(map[string]any)
+	diagnostics = answer["diagnostics"].(map[string]any)
+	if u.path != "/v1/systemone" || u.body["cache_salt"] != "tenant-a" || answer["name"] != "queue" || answer["choice"] != "payments" || diagnostics["label_mass"] != 0.97 {
+		t.Fatalf("Granite request=%v translated answer=%v", u.body, answer)
+	}
+
 	// jev-style validation errors have no "error" member; the detail must survive.
 	u.status, u.reply = 422, `{"detail":[{"loc":["body","images"],"msg":"images are not supported","type":"value_error"}]}`
 	_, err := p.Decide(context.Background(), parse(t, body, model.SystemOneFormat))
 	if !provider.IsInvalidRequest(err) || !strings.Contains(err.Error(), "images are not supported") {
 		t.Fatalf("validation error lost: %v", err)
+	}
+}
+
+func TestGraniteSwitchPluginDecisions(t *testing.T) {
+	u := newUpstream(t, `{"model":"granite-switch","answers":[{"name":"queue","type":"choice","choice":"payments","probabilities":[{"value":"payments","probability":0.9},{"value":"account","probability":0.1}],"confidence":0.5}],"usage":{"input_tokens":61,"input_tokens_details":{"cached_tokens":20,"cache_write_tokens":0},"output_tokens":1,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":62}}`)
+	p := dialect(t, "vllm", "", u.URL+"/v1", config.DecisionConfig{Protocol: "decisions", ExtraBody: map[string]any{"cache_salt": "tenant-a"}})
+	questions := `[{"choices":[{"description":"Payout failures","value":"payments"},{"description":"Login issues","value":"account"}],"instructions":"Which team?","name":"queue","type":"choice"}]`
+	body := `{"model":"alias","input":"Payouts failed","questions":` + questions + `,"cache_salt":"client-value"}`
+	out, usage := decide(t, p, body, model.DecisionsFormat)
+	if u.path != "/v1/decisions" || u.body["input"] != "Payouts failed" || u.body["cache_salt"] != "tenant-a" || u.body["model"] != "upstream-model" {
+		t.Fatalf("Granite request to %s: %v", u.path, u.body)
+	}
+	if got, _ := json.Marshal(u.body["questions"]); string(got) != questions {
+		t.Fatalf("Granite decisions questions: %s", got)
+	}
+	answer := out["answers"].([]any)[0].(map[string]any)
+	if answer["name"] != "queue" || answer["choice"] != "payments" || usage == nil || usage.PromptTokens != 41 || usage.CompletionTokens != 1 || usage.CacheReadTokens != 20 || usage.TotalTokens != 62 {
+		t.Fatalf("Granite answer=%v usage=%+v", answer, usage)
+	}
+
+	u.status, u.reply = 400, `{"error":{"message":"input: system messages are not supported: the decision adapter reads user text","type":"invalid_request_error","param":null,"code":null}}`
+	unsupported := `{"model":"alias","input":[{"role":"system","content":"be strict"},{"role":"user","content":"Payouts failed"}],"questions":` + questions + `}`
+	_, err := p.Decide(context.Background(), parse(t, unsupported, model.DecisionsFormat))
+	var httpErr *provider.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.Status != 400 || !strings.Contains(string(httpErr.Body), "the decision adapter reads user text") {
+		t.Fatalf("Granite validation error lost: %v", err)
 	}
 }
 

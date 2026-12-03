@@ -44,13 +44,15 @@ checked on 2026-11-15 found upstreams those three cannot reach:
    validation and Decisions translation run. No second answer translator exists.
 2. Gemini input mapping keeps order and never fetches media. System One `state`
    becomes text (structured state as compact JSON, which is what System One
-   servers do themselves); `images`, `audio`, and `videos` become typed blocks
-   after it. Decisions input made only of user messages becomes ordered text and
-   image blocks, with `input_json` as compact JSON text. Mixed-role transcripts
-   are sent as a JSON transcript when they are text-only and rejected when they
-   carry media, because Gemini blocks have no role. Embedded media needs a
-   concrete MIME type: data URLs carry one, bare base64 is sniffed. HTTPS URLs
-   are forwarded as `uri` when the type is known from the file extension.
+   servers do themselves). `images`, `audio`, and `videos` become typed blocks
+   after it. On `/v1/decisions`, user-only messages become ordered text, image,
+   audio, and video blocks. `input_json` becomes compact JSON text. The proxy
+   accepts `input_audio` with an `audio_url` string and `input_video` with a
+   `video_url` string for Gemini deployments, following the `input_image` and
+   `image_url` pattern. Mixed-role transcripts must be text-only and are sent
+   as JSON text because Gemini blocks have no role. Data URLs declare their MIME
+   type and bare base64 is sniffed. HTTPS URLs are forwarded as `uri` when the
+   type is known from the file extension.
    TypeSafe `assets`, tool calls, unknown request extensions, and question keys
    outside Gemini's `[A-Za-z0-9_-]{1,64}` return 400 before routing.
 3. Add `decision.protocol: ollama`. It is System One on the wire with three
