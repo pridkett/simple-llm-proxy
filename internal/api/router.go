@@ -137,6 +137,7 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 	// Accounting reads remain accessible after generation limits have been exhausted.
 	mux.Group(func(mux chi.Router) {
 		mux.Use(middleware.KeyAuthReadOnly(reloader.Config().GeneralSettings.MasterKey, store, cache))
+		handler.RegisterMockManagement(mux, store, false)
 		mux.Get("/v1/accounting/{id}", handler.AccountingDetail(store, false))
 	})
 
@@ -146,6 +147,7 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 		mux.Use(middleware.BrowserAuth(store, sm, localAdmin)...)
 
 		mux.Get("/admin/me", handler.AdminMe(localAdmin.Enabled))
+		handler.RegisterMockManagement(mux, store, true)
 		mux.Get("/admin/accounting/{id}", handler.AccountingDetail(store, true))
 		mux.Get("/admin/status", handler.AdminStatus(r, startTime))
 		mux.Get("/admin/config", handler.AdminConfig(reloader.Config))

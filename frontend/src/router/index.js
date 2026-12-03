@@ -17,6 +17,7 @@ const routes = [
   { path: '/mcp', name: 'mcp', component: () => import('../views/McpConnectionsView.vue') },
   { path: '/models', name: 'models', component: ModelsView },
   { path: '/chat', name: 'chat', component: ChatView },
+  { path: '/keys/:keyId(\\d+)/mocks/:mockId?', name: 'key-mocks', component: () => import('../views/MocksView.vue') },
   { path: '/logs', name: 'logs', component: LogsView },
   { path: '/config', name: 'config', component: ConfigView },
   { path: '/settings', name: 'settings', component: SettingsView },

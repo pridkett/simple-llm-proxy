@@ -56,4 +56,24 @@ func MockContract(t *testing.T, ctx context.Context, s storage.Storage) {
 	if got, err := db.FindMock(ctx, key.ID, "same"); err != nil || got == nil || got.ID != "winner" {
 		t.Fatal("lost first retained answer", err)
 	}
+	manage := s.(storage.MockManagement)
+	items, err := manage.ListMocks(ctx, key.ID, 10, 0)
+	if err != nil || len(items) != 1 || items[0].ID != "winner" {
+		t.Fatalf("list: %v %v", items, err)
+	}
+	if changed, err := manage.DeleteMock(ctx, key.ID+1, "winner"); err != nil || changed {
+		t.Fatal("foreign key deleted recording", err)
+	}
+	expires := time.Now().Add(time.Hour).UnixMilli()
+	if changed, err := manage.SetMockExpiry(ctx, key.ID, "winner", &expires); err != nil || !changed {
+		t.Fatal("retention update failed", err)
+	}
+	got, err := manage.GetMock(ctx, key.ID, "winner")
+	if err != nil || got == nil || got.ExpiresMS == nil || *got.ExpiresMS != expires {
+		t.Fatal("retention mismatch", err)
+	}
+	if changed, err := manage.DeleteMock(ctx, key.ID, "winner"); err != nil || !changed {
+		t.Fatal("delete failed", err)
+	}
+
 }

@@ -235,6 +235,7 @@
               >{{ viewingKey.key_prefix }}...</span
             >
           </h3>
+          <RouterLink v-if="isAdmin" :to="`/keys/${viewingKey.id}/mocks`" class="text-sm text-indigo-600 dark:text-indigo-300 underline">Browse mock recordings</RouterLink>
           <p v-if="!viewingKey.is_active" class="text-xs text-gray-400 mt-0.5">
             This key has been revoked and cannot be edited.
           </p>
@@ -313,6 +314,7 @@
             </template>
             <template v-else>New Key</template>
           </h3>
+          <RouterLink v-if="editingKey" :to="`/keys/${editingKey.id}/mocks`" class="text-sm text-indigo-600 dark:text-indigo-300 underline">Browse mock recordings</RouterLink>
           <p v-if="editingKey" class="text-xs text-gray-400 mt-0.5">
             Changes apply immediately. The key value is not affected.
           </p>
