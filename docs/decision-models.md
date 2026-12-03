@@ -149,12 +149,20 @@ rejected at load, and the block is never returned by model discovery or
 
 `protocol: gemini` sends Google's native request and authenticates with
 `x-goog-api-key`. From `/v1/systemone`, `state` becomes text (structured state as
-compact JSON), followed by `images`, `audio`, and `videos` as typed blocks; noul
-`{"true": ..., "false": ...}` criteria become `true_description` /
-`false_description`. From `/v1/decisions`, user messages become ordered text and
-image blocks and `input_json` parts become JSON text. A transcript with other
-roles is sent as one JSON text block, and is rejected if it also carries images,
-because Gemini input has no roles.
+compact JSON), followed by `images`, `audio`, and `videos` as typed blocks. Noul
+`{"true": ..., "false": ...}` criteria become `true_description` and
+`false_description`. From `/v1/decisions`, user-only messages become ordered text,
+image, audio, and video blocks. `input_json` parts become JSON text. Mixed-role
+transcripts must be text-only because Gemini input has no roles.
+
+Gemini deployments accept these parts in `/v1/decisions` user message content.
+
+```json
+[
+  {"type": "input_audio", "audio_url": "https://media.example.com/call.wav"},
+  {"type": "input_video", "video_url": "https://media.example.com/clip.mp4"}
+]
+```
 
 Embedded media needs a real type: use a data URL, or bare base64 that the proxy
 can recognise from its leading bytes. An `https://` URL is forwarded as a `uri`

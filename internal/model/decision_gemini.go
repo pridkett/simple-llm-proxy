@@ -194,12 +194,12 @@ func (r *DecisionRequest) geminiInput() (json.RawMessage, error) {
 		}
 		if !userMessagesOnly(messages) {
 			// Gemini blocks carry no role, so a transcript is sent as JSON text.
-			state, media, err := r.systemOneInput("images")
+			if slices.ContainsFunc(r.Modalities, func(modality string) bool { return modality != "text" }) {
+				return nil, fmt.Errorf("Gemini cannot take media inside a multi-role transcript; send a user-only message list")
+			}
+			state, _, err := r.systemOneInput("images")
 			if err != nil {
 				return nil, err
-			}
-			if media != nil {
-				return nil, fmt.Errorf("Gemini cannot take images inside a multi-role transcript; send them in user messages only")
 			}
 			return json.Marshal(string(state))
 		}
@@ -232,7 +232,13 @@ func (r *DecisionRequest) geminiInput() (json.RawMessage, error) {
 func geminiPart(part map[string]json.RawMessage, addText func(string), addMedia func(kind, ref string) error) error {
 	var kind string
 	_ = json.Unmarshal(part["type"], &kind)
-	field := map[string]string{"input_text": "text", "input_json": "data", "input_image": "image_url"}[kind]
+	field := map[string]string{
+		"input_text":  "text",
+		"input_json":  "data",
+		"input_image": "image_url",
+		"input_audio": "audio_url",
+		"input_video": "video_url",
+	}[kind]
 	if field == "" {
 		return fmt.Errorf("%s parts cannot be translated for Gemini", kind)
 	}
@@ -257,7 +263,7 @@ func geminiPart(part map[string]json.RawMessage, addText func(string), addMedia 
 		addText(value)
 		return nil
 	}
-	return addMedia("image", value)
+	return addMedia(strings.TrimPrefix(kind, "input_"), value)
 }
 
 func userMessagesOnly(messages []map[string]json.RawMessage) bool {

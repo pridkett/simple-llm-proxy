@@ -14,6 +14,8 @@ func decisionsPath(systemOne bool, operationID string) *openapi3.PathItem {
 		questions = openapi3.NewObjectSchema()
 		answers = openapi3.NewObjectSchema()
 		description += " Uses native System One named questions (noul/choice/score/box); supports provider media extensions assets/images/audio/videos."
+	} else {
+		description += " Gemini deployments also accept input_audio (audio_url) and input_video (video_url) parts in user-only input messages."
 	}
 	request := openapi3.NewObjectSchema().WithProperty("model", openapi3.NewStringSchema()).WithProperty(input, &openapi3.Schema{}).WithProperty("questions", questions)
 	request.Required = []string{"model", input, "questions"}
