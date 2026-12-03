@@ -69,10 +69,13 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 		mux.Post("/auth/logout", handler.AuthLogout(sm))
 	})
 
+	mockRequests := handler.MockRequests(store, func() int64 { return reloader.Config().GeneralSettings.MockRetentionMinutes })
+
 	// Group 1: /v1/* — machine clients, KeyAuth replaces old Auth() middleware.
 	// KeyAuth accepts both master key (bypass) and per-app keys (enforcement).
 	mux.Group(func(mux chi.Router) {
 		mux.Use(middleware.KeyAuth(reloader.Config().GeneralSettings.MasterKey, store, cache, rl, sa))
+		mux.Use(mockRequests)
 		mux.Use(middleware.BodyCapture(func() int {
 			return reloader.Config().GeneralSettings.BodySnippetLimit
 		})) // Phase 14: capture req body snippet before json.NewDecoder; reload-aware getter
@@ -163,7 +166,7 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 		mux.Patch("/admin/models/{model}/cost_map_key", handler.PatchModelMapping(cm, store))
 		mux.Patch("/admin/models/{model}/costs", handler.PatchModelCosts(cm, store))
 		mux.Delete("/admin/models/{model}/costs", handler.DeleteModelCosts(cm, store))
-		mux.With(traced).Post("/admin/chat/completions", handler.ChatCompletions(r, store, sa, cm, dispatcher, reloader.Config().GeneralSettings, tracer))
+		mux.With(mockRequests, traced).Post("/admin/chat/completions", handler.ChatCompletions(r, store, sa, cm, dispatcher, reloader.Config().GeneralSettings, tracer))
 		mux.With(traced).Post("/admin/embeddings", handler.Embeddings(r, store, sa, cm, dispatcher, tracer))
 
 		// Identity and key management CRUD routes

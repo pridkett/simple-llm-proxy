@@ -41,6 +41,16 @@
       </select>
     </div>
 
+    <div class="mb-4">
+      <label for="mock-filter" class="block text-xs font-medium mb-1">Response mocking</label>
+      <select id="mock-filter" v-model="filterMock" class="input text-sm py-2">
+        <option value="">All requests</option>
+        <option value="requested">Mock requested</option>
+        <option value="hit">Hits</option>
+        <option value="miss">Misses</option>
+      </select>
+    </div>
+
     <!-- Filters: Row 2 — Dimension dropdowns (D-07, D-08) -->
     <div class="mb-4 flex flex-wrap gap-3 items-end">
       <div>
@@ -162,7 +172,9 @@
                   <td class="px-4 py-3 text-gray-600 dark:text-gray-300 text-xs whitespace-nowrap" :title="formatKeyFull(log)">
                     {{ formatKeyLabel(log) }}
                   </td>
-                  <td class="px-4 py-3 font-medium">{{ log.model }}</td>
+                  <td class="px-4 py-3 font-medium">{{ log.model }}
+                    <div v-if="log.mock_outcome" class="text-xs text-indigo-700 dark:text-indigo-300">{{ mockLabel(log.mock_outcome) }}{{ log.mock_fast && log.mock_outcome === 'hit' ? ' · Fast' : '' }}</div>
+                  </td>
                   <td class="px-4 py-3 text-gray-600 dark:text-gray-300 capitalize">{{ log.provider }}</td>
                   <td class="px-4 py-3 text-gray-500 dark:text-gray-400 font-mono text-xs">{{ log.endpoint }}</td>
                   <td class="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{{ log.usage_known === false ? '—' : (log.prompt_tokens || 0).toLocaleString() }}</td>
@@ -347,8 +359,12 @@
 <script setup>
 function decimalCost(amount) { return amount == null ? 'Unknown' : `$${amount}` }
 
+function mockLabel(outcome) {
+  return ({hit: 'Mock hit', 'required-miss': 'Mock required · Miss', 'miss-recorded': 'Mock miss · Recorded', 'miss-incomplete': 'Mock miss · Incomplete', 'miss-unsaved': 'Mock miss · Retention disabled', 'miss-raced': 'Mock miss · Already recorded'})[outcome] || outcome
+}
+
 function costSourceLabel(source) {
- return { upstream: 'Upstream-reported', estimate: 'Estimated', estimated: 'Estimated', mixed: 'Mixed sources', unknown: 'Unknown' }[source] || 'Legacy'
+ return { mock: 'Mock replay', upstream: 'Upstream-reported', estimate: 'Estimated', estimated: 'Estimated', mixed: 'Mixed sources', unknown: 'Unknown' }[source] || 'Legacy'
 }
 
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
@@ -406,6 +422,7 @@ const filterKey = ref(null)
 const filterProvider = ref('')
 const filterPool = ref('')
 const filterModel = ref('')
+const filterMock = ref('')
 const filterRequestType = ref('')
 const filterUnattributed = ref('')
 const reportBounds = ref(null)
@@ -442,7 +459,7 @@ const hasActiveFilters = computed(() => {
     filterKey.value !== null ||
     filterProvider.value !== '' ||
     filterPool.value !== '' ||
-    filterRequestType.value !== '' || filterModel.value !== '' || filterSession.value !== '' || filterUser.value !== '' || filterUnattributed.value !== '' || reportBounds.value != null
+    filterMock.value !== '' || filterRequestType.value !== '' || filterModel.value !== '' || filterSession.value !== '' || filterUser.value !== '' || filterUnattributed.value !== '' || reportBounds.value != null
 })
 
 function buildDateParams() {
@@ -478,6 +495,7 @@ async function load() {
       limit: pageSize,
       offset: offset.value,
       model: filterModel.value || undefined,
+      mock: filterMock.value || undefined,
       request_type: filterRequestType.value || undefined,
       session_id: filterSession.value || undefined,
       client_user_id: filterUser.value || undefined,
@@ -516,7 +534,7 @@ async function loadMeta() {
 
 // D-09: any filter change auto-fetches with offset reset
 watch(
-  [datePreset, filterTeam, filterApp, filterKey, filterProvider, filterPool, filterModel, filterRequestType, filterSession, filterUser, filterUnattributed, reportBounds],
+  [datePreset, filterTeam, filterApp, filterKey, filterProvider, filterPool, filterModel, filterRequestType, filterMock, filterSession, filterUser, filterUnattributed, reportBounds],
   () => {
     offset.value = 0
     load()
@@ -574,6 +592,7 @@ function resetDimensions() {
   filterProvider.value = ''
   filterPool.value = ''
   filterModel.value = ''
+  filterMock.value = ''
   filterRequestType.value = ''
   // watch triggers load() automatically
 }

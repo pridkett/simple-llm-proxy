@@ -103,8 +103,8 @@ func TestMigrationIdempotency(t *testing.T) {
 	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("counting schema_migrations: %v", err)
 	}
-	if count != 71 {
-		t.Errorf("expected 71 rows in schema_migrations, got %d", count)
+	if count != 72 {
+		t.Errorf("expected 72 rows in schema_migrations, got %d", count)
 	}
 }
 

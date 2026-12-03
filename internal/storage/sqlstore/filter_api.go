@@ -25,8 +25,9 @@ func (s *Storage) GetLogByID(ctx context.Context, requestID string) (*storage.Re
 		       ul.req_body_snippet,
 		       COALESCE(ul.resp_body_snippet, ''),
 		       ul.cache_read_tokens,
-		       ul.cache_write_tokens, ul.usage_known, ul.session_id, ul.client_user_id, ul.accounting_id, ul.cost_source, ul.cost_known, ul.cost_coverage
+		       ul.cache_write_tokens, ul.usage_known, ul.session_id, ul.client_user_id, ul.accounting_id, ul.cost_source, ul.cost_known, ul.cost_coverage, COALESCE(mc.outcome,''), COALESCE(mc.mock_id,''), COALESCE(mc.fast,FALSE)
 		FROM usage_logs ul
+		LEFT JOIN mock_calls mc ON mc.accounting_id=ul.accounting_id
 		LEFT JOIN api_keys ak ON ul.api_key_id = ak.id
 		LEFT JOIN applications app ON ak.application_id = app.id
 		LEFT JOIN teams t ON app.team_id = t.id
@@ -48,7 +49,7 @@ func (s *Storage) GetLogByID(ctx context.Context, requestID string) (*storage.Re
 		&entry.RespBodySnippet,
 		&entry.CacheReadTokens,
 		&entry.CacheWriteTokens,
-		&entry.UsageKnown, &entry.SessionID, &entry.ClientUserID, &entry.AccountingID, &entry.CostSource, &entry.CostKnown, &entry.CostCoverage,
+		&entry.UsageKnown, &entry.SessionID, &entry.ClientUserID, &entry.AccountingID, &entry.CostSource, &entry.CostKnown, &entry.CostCoverage, &entry.MockOutcome, &entry.MockID, &entry.MockFast,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil

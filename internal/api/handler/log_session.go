@@ -80,6 +80,11 @@ func decodeSessionRequest(req *http.Request, dst any, strict ...bool) (string, e
 	if err != nil {
 		return "", err
 	}
+	if m := mockFrom(req.Context()); m != nil {
+		if err := m.fingerprint(req, body, fields); err != nil {
+			return sessionID, err
+		}
+	}
 	if err := json.Unmarshal(body, dst); err != nil {
 		return sessionID, err
 	}

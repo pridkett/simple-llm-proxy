@@ -173,6 +173,27 @@ func main() {
 		}()
 	}
 
+	if mocks, ok := store.(storage.MockStore); ok {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				if err := mocks.PurgeMocks(ctx); err != nil && ctx.Err() == nil {
+					log.Warn().Err(err).Msg("mock retention cleanup failed")
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { cancel(); <-done }()
+	}
+
 	// Start background goroutine for usage_log retention cleanup (runs every 6h).
 	// D-02: skip goroutine entirely when LogRetentionDays is 0 (retain indefinitely).
 	if store != nil && cfg.GeneralSettings.LogRetentionDays > 0 {

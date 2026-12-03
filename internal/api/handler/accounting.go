@@ -34,6 +34,7 @@ type callAccounting struct {
 	router                              *router.Router
 	writer                              http.ResponseWriter
 	inline, streaming, background, done bool
+	mockLocal                           bool
 	costTrailer                         bool
 	model, endpoint, session            string
 	start                               time.Time
@@ -101,6 +102,9 @@ func (s *callAccounting) complete() *accounting.Record {
 		accounting.EndAttempt(s.attemptCtx, s.err)
 	}
 	rec := s.collector.Snapshot(true)
+	if s.mockLocal {
+		rec = localMockRecord(s)
+	}
 	s.record = rec
 	if s.reconcile != nil {
 		s.reconcile(s.collector.CurrentUsage())
@@ -149,6 +153,17 @@ func creditAccounting(rec *accounting.Record, sa *keystore.SpendAccumulator, bud
 }
 func (s *callAccounting) logEntry(rec *accounting.Record) *storage.RequestLog {
 	if len(rec.Attempts) == 0 {
+		if s.mockLocal || mockFrom(s.ctx) != nil {
+			status := s.responseStatus
+			if status == 0 {
+				status = 200
+			}
+			if s.err != nil {
+				status = 502
+			}
+			known := s.mockLocal
+			return &storage.RequestLog{RequestID: rec.RequestID, AccountingID: rec.ID, APIKeyID: rec.APIKeyID, Model: s.model, Endpoint: s.endpoint, SessionID: s.session, ClientUserID: middleware.ClientUserIDFromContext(s.ctx), RequestTime: s.start, LatencyMS: time.Since(s.start).Milliseconds(), IsStreaming: s.streaming, StatusCode: status, CostKnown: &known, UsageKnown: known, CostSource: rec.Cost.Source, CostCoverage: rec.Coverage}
+		}
 		return nil
 	}
 	entry := storage.AccountingLog(rec, s.model, s.endpoint, s.start)

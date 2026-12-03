@@ -459,6 +459,23 @@ Configured estimates count toward existing spend caps after completion, so
 use request limits and an upstream credit quota to bound usage independently.
 See [accounting details](docs/accounting.md).
 
+### Mock responses
+
+Send `X-SLP-Mock-Responses: true` with an application key to record the first
+successful answer and replay it on identical requests. Use `must` to return
+404 on a miss without contacting a provider. `X-SLP-Mock-Status` identifies a
+hit or miss. On hits, `X-SLP-Mock-ID` identifies the recording. Streaming
+replays follow the original flush timing. Add `X-SLP-Mock-Fast: true` to
+skip waits. Usage inside the model response is preserved and replay costs $0.
+
+Chat Completions, foreground full-history Responses, Anthropic Messages, and
+Gemini generateContent and streamGenerateContent support recording. The
+default lifetime is 14 days. Set `general_settings.mock_retention_minutes`
+or override it for new recordings with `X-SLP-Mock-Retention-Minutes`.
+Negative values retain indefinitely and zero skips storage. Recordings are
+limited to 8 MiB and 65,536 flushes. The Logs page has a response mocking
+filter and shows the outcome for each request.
+
 ### Streaming
 
 Request streaming by setting `"stream": true`:

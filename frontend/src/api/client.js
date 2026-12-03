@@ -120,6 +120,7 @@ export const api = {
     if (params.limit) qs.set('limit', String(params.limit))
     if (params.offset != null && params.offset !== '') qs.set('offset', String(params.offset))
     if (params.model) qs.set('model', params.model)
+    if (params.mock) qs.set('mock', params.mock)
     if (params.request_type) qs.set('request_type', params.request_type)
     if (params.session_id) qs.set('session_id', params.session_id)
     if (params.client_user_id) qs.set('client_user_id', params.client_user_id)

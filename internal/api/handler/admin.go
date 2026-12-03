@@ -132,6 +132,9 @@ func AdminReload(reloader *config.Reloader, r *router.Router) http.HandlerFunc {
 }
 
 type logEntry struct {
+	MockOutcome  string `json:"mock_outcome,omitempty"`
+	MockID       string `json:"mock_id,omitempty"`
+	MockFast     bool   `json:"mock_fast,omitempty"`
 	AccountingID string `json:"accounting_id,omitempty"`
 	CostSource   string `json:"cost_source,omitempty"`
 	CostKnown    *bool  `json:"cost_known"`
@@ -192,6 +195,13 @@ func AdminLogs(store storage.Storage) http.HandlerFunc {
 
 		// Parse optional filter params.
 		var filters storage.LogsFilter
+		filters.Mock = req.URL.Query().Get("mock")
+		switch filters.Mock {
+		case "", "requested", "hit", "miss":
+		default:
+			model.WriteError(w, model.ErrBadRequest("invalid mock filter"))
+			return
+		}
 		filters.RequestType = req.URL.Query().Get("request_type")
 		if filters.RequestType != "" && filters.RequestType != "decision" && filters.RequestType != "other" {
 			model.WriteError(w, model.ErrBadRequest("request_type must be decision or other"))
@@ -253,8 +263,8 @@ func AdminLogs(store storage.Storage) http.HandlerFunc {
 		entries := make([]logEntry, 0, len(logs))
 		for _, l := range logs {
 			entries = append(entries, logEntry{
-				RequestID:    l.RequestID,
-				AccountingID: l.AccountingID, CostSource: l.CostSource, CostKnown: l.CostKnown, CostCoverage: l.CostCoverage,
+				RequestID:   l.RequestID,
+				MockOutcome: l.MockOutcome, MockID: l.MockID, MockFast: l.MockFast, AccountingID: l.AccountingID, CostSource: l.CostSource, CostKnown: l.CostKnown, CostCoverage: l.CostCoverage,
 				SessionID:     l.SessionID,
 				ClientUserID:  l.ClientUserID,
 				Model:         l.Model,
