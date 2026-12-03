@@ -94,16 +94,18 @@ func deliverMediaHTTP(ctx context.Context, w http.ResponseWriter, response *http
 		_ = http.NewResponseController(w).Flush()
 	}
 	if sse {
-		return response.StatusCode, true, copyMediaEvents(ctx, output, response.Body)
+		return response.StatusCode, true, copyMediaEvents(output, response.Body, func(data []byte) error { accounting.ObserveJSON(ctx, data); return nil })
 	}
 	if contentType == "application/json" {
-		return response.StatusCode, false, copyMediaJSON(ctx, output, response.Body)
+		return response.StatusCode, false, copyMediaJSON(output, response.Body, func(data []byte) error { accounting.ObserveJSON(ctx, data); return nil })
 	}
 	_, err := io.Copy(output, response.Body)
 	return response.StatusCode, audio, err
 }
 
 type mediaRoute struct {
+	estimatedTokens               int
+	stream                        bool
 	providerName, operation       string
 	realtime, stopOnUpstreamError bool
 	eligible                      func(*provider.Deployment) bool
@@ -130,22 +132,22 @@ func (h Media) route(w http.ResponseWriter, req *http.Request, alias, sessionID 
 	var sticky string
 	if ck := middleware.APIKeyFromContext(ctx); ck != nil {
 		if len(ck.AllowedModels) > 0 && !slices.Contains(ck.AllowedModels, alias) {
-			model.WriteError(w, model.ErrForbidden("model not allowed: "+alias))
+			model.WriteRequestError(w, req, model.ErrForbidden("model not allowed: "+alias))
 			return
 		}
 		if route.realtime && ck.Key.MaxBudget != nil {
-			model.WriteError(w, model.ErrForbidden("Realtime sessions require an API key without a spend cap"))
+			model.WriteRequestError(w, req, model.ErrForbidden("Realtime sessions require an API key without a spend cap"))
 			return
 		}
 		keyID = &ck.Key.ID
 		sticky = ck.Key.KeyHash
 	}
 
-	ctx, operation := beginOperation(ctx, h.Tracer, route.operation, alias, route.realtime, sessionID)
+	ctx, operation := beginOperation(ctx, h.Tracer, route.operation, alias, route.realtime || route.stream, sessionID)
 	defer operation.end()
 	ctx, acc := startAccounting(ctx, w, req, h.Store, h.Spend, h.CostMap, h.Router, alias, req.URL.Path, sessionID, keyID, true)
 	defer acc.close()
-	options := acc.options(1)
+	options := acc.options(max(1, route.estimatedTokens))
 	options.Eligible = route.eligible
 	options.StopOnUpstreamError = route.stopOnUpstreamError
 	var pool string
@@ -177,10 +179,11 @@ func (h Media) route(w http.ResponseWriter, req *http.Request, alias, sessionID 
 		acc.streaming = false
 		acc.complete()
 		operation.fail(result.Error)
-		if route.stopOnUpstreamError && acc.attemptCtx != nil {
-			model.WriteError(w, model.ErrProviderError(route.providerName, result.Error))
+		var localError *model.ProxyError
+		if route.stopOnUpstreamError && acc.attemptCtx != nil && !errors.As(result.Error, &localError) {
+			model.WriteRequestError(w, req, model.ErrProviderError(route.providerName, result.Error))
 		} else {
-			model.WriteError(w, mediaRouteError(route.providerName, result))
+			model.WriteRequestError(w, req, mediaRouteError(route.providerName, result))
 		}
 		return
 	}
@@ -221,31 +224,26 @@ func (w mediaFlushWriter) Write(data []byte) (int, error) {
 // Limit accounting inspection, while forwarding even large images unchanged.
 const mediaUsageLimit = 8 << 20
 
-func copyMediaJSON(ctx context.Context, output io.Writer, upstream io.Reader) error {
+func copyMediaJSON(output io.Writer, upstream io.Reader, observe func([]byte) error) error {
 	var sample bytes.Buffer
 	n, err := io.Copy(io.MultiWriter(output, &sample), io.LimitReader(upstream, mediaUsageLimit+1))
 	if err != nil {
 		return err
 	}
 	if n <= mediaUsageLimit {
-		accounting.ObserveJSON(ctx, sample.Bytes())
+		return observe(sample.Bytes())
 	}
 	_, err = io.Copy(output, upstream)
 	return err
 }
 
-func copyMediaEvents(ctx context.Context, output io.Writer, upstream io.Reader) error {
+func copyMediaEvents(output io.Writer, upstream io.Reader, observe func([]byte) error) error {
 	reader := bufio.NewReader(upstream)
 	var frame bytes.Buffer
 	skipping := false
 	continued := false
 	for {
 		line, err := reader.ReadSlice('\n')
-		if len(line) > 0 {
-			if _, writeErr := output.Write(line); writeErr != nil {
-				return writeErr
-			}
-		}
 		blank := !continued && (bytes.Equal(line, []byte("\n")) || bytes.Equal(line, []byte("\r\n")))
 		continued = err == bufio.ErrBufferFull
 		if !skipping {
@@ -259,11 +257,18 @@ func copyMediaEvents(ctx context.Context, output io.Writer, upstream io.Reader) 
 			if !skipping {
 				_, data, readErr := provider.NewSSEReader(&frame).Next()
 				if readErr == nil {
-					accounting.ObserveJSON(ctx, data)
+					if err := observe(data); err != nil {
+						return err
+					}
 				}
 			}
 			frame.Reset()
 			skipping = false
+		}
+		if len(line) > 0 {
+			if _, writeErr := output.Write(line); writeErr != nil {
+				return writeErr
+			}
 		}
 		if err == io.EOF {
 			return nil

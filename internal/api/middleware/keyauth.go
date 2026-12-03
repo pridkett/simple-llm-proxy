@@ -44,6 +44,12 @@ func keyAuth(masterKey string, store storage.Storage, cache *keystore.Cache, rl 
 			if r.URL.Path == "/v1/messages" && r.Header.Get("Authorization") == "" {
 				token = r.Header.Get("x-api-key")
 			}
+			if model.IsGeminiPath(r.URL.Path) && r.Header.Get("Authorization") == "" {
+				token = r.Header.Get("x-goog-api-key")
+				if token == "" {
+					token = r.URL.Query().Get("key")
+				}
+			}
 			writeError := func(w http.ResponseWriter, err *model.ProxyError) { model.WriteRequestError(w, r, err) }
 			if token == "" {
 				writeError(w, model.ErrUnauthorized("missing API key"))
