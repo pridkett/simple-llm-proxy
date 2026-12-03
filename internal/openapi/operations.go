@@ -40,6 +40,7 @@ func buildPaths() *openapi3.Paths {
 		op.AddParameter(openapi3.NewHeaderParameter("X-SLP-Mock-Retention-Minutes").WithSchema(openapi3.NewIntegerSchema()).WithDescription("Lifetime of new recordings in minutes. Negative keeps indefinitely, zero skips storage."))
 	}
 	addKeyIssuancePaths(paths)
+	addMockManagementPaths(paths)
 	return paths
 }
 

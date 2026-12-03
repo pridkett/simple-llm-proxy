@@ -57,6 +57,20 @@ function mcpConnectionPath(server) {
 }
 
 export const api = {
+  listMocks(keyId, limit, offset) {
+    return request(`/admin/api-keys/${keyId}/mocks?limit=${limit}&offset=${offset}`)
+  },
+  getMock(keyId, id) {
+    return request(`/admin/api-keys/${keyId}/mocks/${encodeURIComponent(id)}`)
+  },
+  updateMock(keyId, id, minutes) {
+    return request(`/admin/api-keys/${keyId}/mocks/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: JSON.stringify({ retention_minutes: minutes })
+    })
+  },
+  deleteMock(keyId, id) {
+    return request(`/admin/api-keys/${keyId}/mocks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
   mcpConnections() {
     return request('/api/mcp/connections/')
   },

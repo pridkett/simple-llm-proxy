@@ -209,6 +209,9 @@
                     >
                       <!-- LEFT COLUMN: Request body + Attribution -->
                       <div>
+                        <RouterLink v-if="currentUser?.is_admin && log.mock_id && log.api_key_id"
+                                    :to="`/keys/${log.api_key_id}/mocks/${log.mock_id}`"
+                                    class="block mb-3 text-sm text-indigo-600 dark:text-indigo-300 underline">Open mock recording</RouterLink>
                         <p class="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Request</p>
                         <p class="text-xs text-gray-500 dark:text-gray-400 mb-1">Request Body</p>
                         <pre
@@ -369,11 +372,13 @@ function costSourceLabel(source) {
 
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { useSession } from '../composables/useSession.js'
 import { api } from '../api/client.js'
 import LoadingSpinner from '../components/LoadingSpinner.vue'
 import ErrorAlert from '../components/ErrorAlert.vue'
 import { formatMoney } from '../utils/usage.js'
 
+const { currentUser } = useSession()
 const route = useRoute()
 const router = useRouter()
 const filterSession = computed(() => typeof route.query.session_id === 'string' ? route.query.session_id : '')

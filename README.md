@@ -476,6 +476,24 @@ Negative values retain indefinitely and zero skips storage. Recordings are
 limited to 8 MiB and 65,536 flushes. The Logs page has a response mocking
 filter and shows the outcome for each request.
 
+Administrators can select **Browse mock recordings** on a key or **Open mock
+recording** in an expanded request log. Agents can use these HTTP endpoints
+with the same application bearer key used for generation.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/v1/mocks?limit=25&offset=0` | Newest first. Returns `mocks` metadata and `has_more`. Maximum page size is 100. |
+| GET | `/v1/mocks/{mockID}` | Metadata, recorded response body, header timing and flush offsets. |
+| PATCH | `/v1/mocks/{mockID}` | Set `{"retention_minutes":60}` for one hour from now or `{"retention_minutes":-1}` to keep indefinitely. Returns 204. |
+| DELETE | `/v1/mocks/{mockID}` | Remove one recording. Returns 204. |
+
+List metadata uses Unix milliseconds for creation and expiration. A null
+expiration means indefinite retention. Timing offsets are microseconds from
+request start, and each flush ends at a byte offset in the UTF-8 response.
+An expired, deleted or inaccessible recording returns 404. The next generation
+with `must` then misses, while `true` can record a new response. The management
+API stays accessible to an active key that has exhausted its generation budget.
+
 ### Streaming
 
 Request streaming by setting `"stream": true`:
