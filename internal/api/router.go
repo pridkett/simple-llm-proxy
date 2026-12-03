@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/http"
 	"os"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/pwagstro/simple_llm_proxy/internal/costmap"
 	"github.com/pwagstro/simple_llm_proxy/internal/keystore"
 	"github.com/pwagstro/simple_llm_proxy/internal/mcp"
+	"github.com/pwagstro/simple_llm_proxy/internal/model"
 	"github.com/pwagstro/simple_llm_proxy/internal/openapi"
 	"github.com/pwagstro/simple_llm_proxy/internal/otel/content"
 	"github.com/pwagstro/simple_llm_proxy/internal/router"
@@ -91,6 +93,20 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 		mux.With(traced).Post("/v1/embeddings", handler.Embeddings(r, store, sa, cm, dispatcher, tracer))
 
 		media := handler.Media{Router: r, Store: store, Spend: sa, CostMap: cm, Webhooks: dispatcher, Tracer: tracer}
+		mux.Route("/v1beta", func(g chi.Router) {
+			g.Get("/models", media.GeminiModels)
+			g.Get("/models/{model}", media.Gemini("getModel"))
+			for _, method := range []string{"generateContent", "streamGenerateContent", "countTokens", "embedContent", "batchEmbedContents"} {
+				g.With(traced).Post("/models/{model}:"+method, media.Gemini(method))
+			}
+			g.With(traced).Post("/interactions", media.Gemini("createInteraction"))
+			g.Get("/interactions/{id}", media.Gemini("getInteraction"))
+			g.Delete("/interactions/{id}", media.Gemini("deleteInteraction"))
+			g.Post("/interactions/{id}/cancel", media.Gemini("cancelInteraction"))
+			g.NotFound(func(w http.ResponseWriter, req *http.Request) {
+				model.WriteGeminiError(w, model.ErrNotFound("unknown Gemini endpoint"))
+			})
+		})
 		for _, path := range []string{
 			"/images/generations", "/images/edits",
 			"/audio/speech", "/audio/transcriptions", "/audio/translations",

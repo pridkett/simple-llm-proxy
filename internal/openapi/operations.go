@@ -31,6 +31,7 @@ func buildPaths() *openapi3.Paths {
 	paths.Set("/admin/costmap/url", adminCostMapSetURLPath())
 
 	addMediaPaths(paths)
+	addGeminiPaths(paths)
 	addAccountingContract(paths)
 	addKeyIssuancePaths(paths)
 	return paths
@@ -574,6 +575,7 @@ const bearerAuthName = "bearerAuth"
 // buildSecuritySchemes returns the security scheme definitions.
 func buildSecuritySchemes() openapi3.SecuritySchemes {
 	return openapi3.SecuritySchemes{
+		"geminiApiKey":    {Value: &openapi3.SecurityScheme{Type: "apiKey", In: "header", Name: "x-goog-api-key", Description: "Proxy master or application key for the native Gemini API."}},
 		"anthropicApiKey": {Value: &openapi3.SecurityScheme{Type: "apiKey", In: "header", Name: "x-api-key", Description: "Proxy master or application key for the Anthropic Messages endpoint."}},
 		keyIssuerAuthName: {Value: &openapi3.SecurityScheme{Type: "http", Scheme: "bearer", Description: "Dedicated key issuer credential configured for one application."}},
 		bearerAuthName: &openapi3.SecuritySchemeRef{

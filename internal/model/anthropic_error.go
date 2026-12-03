@@ -52,6 +52,10 @@ func WriteAnthropicError(w http.ResponseWriter, err *ProxyError) {
 
 // WriteRequestError keeps middleware errors in the endpoint's wire format.
 func WriteRequestError(w http.ResponseWriter, req *http.Request, err *ProxyError) {
+	if IsGeminiPath(req.URL.Path) {
+		WriteGeminiError(w, err)
+		return
+	}
 	if req.URL.Path == "/v1/messages" {
 		WriteAnthropicError(w, err)
 		return

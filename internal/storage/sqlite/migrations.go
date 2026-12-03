@@ -366,6 +366,7 @@ func (s *Storage) migrate(ctx context.Context) error {
 		`ALTER TABLE api_keys ADD COLUMN expires_at_ms BIGINT`,
 		`ALTER TABLE api_keys ADD COLUMN issuer_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE api_keys ADD COLUMN issuer_revoked_at_ms BIGINT`,
+		sqlstore.GeminiInteractionsSchema,
 	}
 
 	for i, sql := range migrations {

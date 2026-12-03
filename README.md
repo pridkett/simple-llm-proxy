@@ -542,6 +542,58 @@ may be zero until final counts arrive. If the upstream omits usage, response
 counts are zero and stored usage remains unknown. See
 [ADR 014](adr/014-anthropic-messages-api.md) for the design and plan.
 
+### Native Gemini API
+
+Configure a Gemini deployment under `model_list`. The proxy uses `GEMINI_API_KEY` to reach Google. Clients authenticate to the proxy with their own proxy key.
+
+```yaml
+model_list:
+  - model_name: flash
+    litellm_params:
+      model: gemini/gemini-3.8-flash
+      api_key: os.environ/GEMINI_API_KEY
+```
+
+Create an interaction using the configured alias. Add `"stream": true` for native Gemini events, or `"background": true` for a job you can poll by ID.
+
+```bash
+curl https://hostname/v1beta/interactions \
+  -H "x-goog-api-key: $PROXY_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"flash","input":"Explain why the sky is blue."}'
+```
+
+With Google's Python SDK, set the base URL to the proxy root.
+
+```python
+import os
+from google import genai
+
+client = genai.Client(
+    api_key=os.environ["PROXY_API_KEY"],
+    http_options={"base_url": "https://hostname", "api_version": "v1beta"},
+)
+first = client.interactions.create(model="flash", input="Name a planet with rings.")
+reply = client.interactions.create(
+    model="flash", previous_interaction_id=first.id, input="What are its rings made of?"
+)
+print(reply.output_text)
+```
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1beta/interactions` | Create, stream, or continue a model or agent interaction. For an agent, use its configured alias in `agent`. |
+| `GET /v1beta/interactions/{id}` | Retrieve or poll. Use `stream=true&last_event_id=...` to resume a stream. |
+| `POST /v1beta/interactions/{id}/cancel` | Cancel a running background interaction. |
+| `DELETE /v1beta/interactions/{id}` | Delete a stored interaction. |
+| `GET /v1beta/models`, `GET /v1beta/models/{alias}` | List visible Gemini aliases or retrieve upstream model metadata. |
+| `POST /v1beta/models/{alias}:generateContent`, `:streamGenerateContent` | Generate native content, including multimodal parts and tools. Use `?alt=sse` for SSE. |
+| `POST /v1beta/models/{alias}:countTokens`, `:embedContent`, `:batchEmbedContents` | Count tokens or generate embeddings with a capable model. |
+
+Use the creating proxy key for subsequent interaction calls. The proxy saves the routing association in SQLite or PostgreSQL. Google's credential and API base must remain configured to retrieve the interaction after a restart. An optional `litellm_params.api_base` points to a versioned upstream, such as `https://generativelanguage.googleapis.com/v1beta`.
+
+The proxy records usage when it receives it from Google. For background interactions, polling or resuming through completion records the final usage. Repeated reads of a completed interaction do not charge its tokens again.
+
 ### OpenAI Responses API
 
 Use `POST /v1/responses` with any configured `model_name`. OpenAI and MiniMax
