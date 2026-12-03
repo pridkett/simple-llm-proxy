@@ -147,6 +147,9 @@ func (h Media) route(w http.ResponseWriter, req *http.Request, alias, sessionID 
 	defer operation.end()
 	ctx, acc := startAccounting(ctx, w, req, h.Store, h.Spend, h.CostMap, h.Router, alias, req.URL.Path, sessionID, keyID, true)
 	defer acc.close()
+	if handleMock(w, req, acc, route.stream) {
+		return
+	}
 	options := acc.options(max(1, route.estimatedTokens))
 	options.Eligible = route.eligible
 	options.StopOnUpstreamError = route.stopOnUpstreamError

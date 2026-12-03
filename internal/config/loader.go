@@ -88,6 +88,13 @@ func Parse(data []byte) (*Config, error) {
 		if v, ok := gs["body_snippet_limit"].(int); ok {
 			cfg.GeneralSettings.BodySnippetLimit = v
 		}
+		if raw, exists := gs["mock_retention_minutes"]; exists {
+			minutes, ok := raw.(int)
+			if !ok || int64(minutes) > int64((1<<63-1)/time.Minute) {
+				return nil, fmt.Errorf("mock_retention_minutes must be an integer in the supported range")
+			}
+			cfg.GeneralSettings.MockRetentionMinutes = int64(minutes)
+		}
 		if v, ok := gs["log_retention_days"].(int); ok {
 			cfg.GeneralSettings.LogRetentionDays = v
 		}

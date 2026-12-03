@@ -15,6 +15,9 @@ import (
 // Fields are copied explicitly (not embedded) to avoid JSON serialization ambiguity.
 type logDetailEntry struct {
 	Accounting   *accounting.Record `json:"accounting,omitempty"`
+	MockOutcome  string             `json:"mock_outcome,omitempty"`
+	MockID       string             `json:"mock_id,omitempty"`
+	MockFast     bool               `json:"mock_fast,omitempty"`
 	AccountingID string             `json:"accounting_id,omitempty"`
 	CostSource   string             `json:"cost_source,omitempty"`
 	CostKnown    *bool              `json:"cost_known"`
@@ -70,8 +73,8 @@ func AdminLogDetail(store storage.Storage) http.HandlerFunc {
 			return
 		}
 		entry := logDetailEntry{
-			RequestID:    log.RequestID,
-			AccountingID: log.AccountingID, CostSource: log.CostSource, CostKnown: log.CostKnown, CostCoverage: log.CostCoverage,
+			RequestID:   log.RequestID,
+			MockOutcome: log.MockOutcome, MockID: log.MockID, MockFast: log.MockFast, AccountingID: log.AccountingID, CostSource: log.CostSource, CostKnown: log.CostKnown, CostCoverage: log.CostCoverage,
 			SessionID:        log.SessionID,
 			ClientUserID:     log.ClientUserID,
 			Model:            log.Model,

@@ -15,6 +15,14 @@ func (s *Storage) GetLogs(ctx context.Context, limit, offset int, filters storag
 	whereClauses := []string{"ul.model != '_flush'"}
 	var whereArgs []interface{}
 
+	switch filters.Mock {
+	case "requested":
+		whereClauses = append(whereClauses, "mc.outcome IS NOT NULL")
+	case "hit":
+		whereClauses = append(whereClauses, "mc.outcome='hit'")
+	case "miss":
+		whereClauses = append(whereClauses, "mc.outcome<>'hit'")
+	}
 	if filters.RequestType == "decision" {
 		whereClauses = append(whereClauses, "ul.endpoint IN ('/v1/decisions', '/v1/systemone')")
 	} else if filters.RequestType == "other" {
@@ -90,6 +98,7 @@ func (s *Storage) GetLogs(ctx context.Context, limit, offset int, filters storag
 	countQuery := `
 		SELECT COUNT(*)
 		FROM usage_logs ul
+		LEFT JOIN mock_calls mc ON mc.accounting_id=ul.accounting_id
 		LEFT JOIN api_keys ak ON ul.api_key_id = ak.id
 		LEFT JOIN applications app ON ak.application_id = app.id
 		LEFT JOIN teams t ON app.team_id = t.id` + whereSQL
@@ -115,8 +124,9 @@ func (s *Storage) GetLogs(ctx context.Context, limit, offset int, filters storag
 		       ul.req_body_snippet,
 		       COALESCE(ul.resp_body_snippet, ''),
 		       ul.cache_read_tokens,
-		       ul.cache_write_tokens, ul.usage_known, ul.session_id, ul.client_user_id, ul.accounting_id, ul.cost_source, ul.cost_known, ul.cost_coverage
+		       ul.cache_write_tokens, ul.usage_known, ul.session_id, ul.client_user_id, ul.accounting_id, ul.cost_source, ul.cost_known, ul.cost_coverage, COALESCE(mc.outcome,''), COALESCE(mc.mock_id,''), COALESCE(mc.fast,FALSE)
 		FROM usage_logs ul
+		LEFT JOIN mock_calls mc ON mc.accounting_id=ul.accounting_id
 		LEFT JOIN api_keys ak ON ul.api_key_id = ak.id
 		LEFT JOIN applications app ON ak.application_id = app.id
 		LEFT JOIN teams t ON app.team_id = t.id` + whereSQL + `
@@ -147,7 +157,7 @@ func (s *Storage) GetLogs(ctx context.Context, limit, offset int, filters storag
 			&entry.RespBodySnippet,
 			&entry.CacheReadTokens,  // plain int — NOT NULL DEFAULT 0 in DB
 			&entry.CacheWriteTokens, // plain int — NOT NULL DEFAULT 0 in DB
-			&entry.UsageKnown, &entry.SessionID, &entry.ClientUserID, &entry.AccountingID, &entry.CostSource, &entry.CostKnown, &entry.CostCoverage,
+			&entry.UsageKnown, &entry.SessionID, &entry.ClientUserID, &entry.AccountingID, &entry.CostSource, &entry.CostKnown, &entry.CostCoverage, &entry.MockOutcome, &entry.MockID, &entry.MockFast,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scanning log: %w", err)
 		}

@@ -373,6 +373,9 @@ type CostOverride struct {
 
 // RequestLog represents a logged request.
 type RequestLog struct {
+	MockOutcome  string `json:"mock_outcome,omitempty"`
+	MockID       string `json:"mock_id,omitempty"`
+	MockFast     bool   `json:"mock_fast,omitempty"`
 	AccountingID string `json:"accounting_id,omitempty"`
 	CostSource   string `json:"cost_source,omitempty"`
 	CostKnown    *bool  `json:"cost_known"`
@@ -416,6 +419,7 @@ type RequestLog struct {
 // All pointer fields are nil when no filter is applied.
 // String fields use empty-string sentinel: empty = no filter (consistent with Model).
 type LogsFilter struct {
+	Mock         string
 	RequestType  string // empty = all; decision or other, derived from canonical endpoint
 	SessionID    string // exact match; empty = no session filter
 	ClientUserID string // exact match on X-User-ID; empty = no user filter

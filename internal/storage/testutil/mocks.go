@@ -1,0 +1,59 @@
+package testutil
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+	"time"
+
+	"github.com/pwagstro/simple_llm_proxy/internal/storage"
+)
+
+func MockContract(t *testing.T, ctx context.Context, s storage.Storage) {
+	t.Helper()
+	db := s.(storage.MockStore)
+	team, err := s.CreateTeam(ctx, "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := s.CreateApplication(ctx, team.ID, "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := s.CreateAPIKey(ctx, app.ID, "mock", "prefix", "mock-hash", nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	past := now - 1000
+	r := storage.Recording{MockInfo: storage.MockInfo{ID: "old", KeyID: key.ID, CreatedMS: past - 1000, ExpiresMS: &past}}
+	publish := func(hash string, want bool) {
+		t.Helper()
+		won, err := db.PublishMock(ctx, hash, &r)
+		if err != nil || won != want {
+			t.Fatalf("publish: won=%v err=%v", won, err)
+		}
+	}
+	publish("same", true)
+	if got, err := db.FindMock(ctx, key.ID, "same"); err != nil || got != nil {
+		t.Fatal("expired record visible", err)
+	}
+	r.ID = "purge"
+	publish("different", true)
+	r.ID = "winner"
+	r.CreatedMS = now
+	r.ExpiresMS = nil
+	publish("same", true)
+	r.ID = "loser"
+	publish("same", false)
+	if err := db.PurgeMocks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.(interface{ DB() *sql.DB }).DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM response_mocks").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("purge: count=%d err=%v", count, err)
+	}
+	if got, err := db.FindMock(ctx, key.ID, "same"); err != nil || got == nil || got.ID != "winner" {
+		t.Fatal("lost first retained answer", err)
+	}
+}

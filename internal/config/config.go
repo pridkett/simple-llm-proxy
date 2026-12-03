@@ -138,7 +138,8 @@ type GeneralSettings struct {
 	BodySnippetLimit int `yaml:"body_snippet_limit"`
 	// LogRetentionDays is the number of days to retain usage_logs rows.
 	// The retention cleanup goroutine deletes rows older than this. Default: 30.
-	LogRetentionDays int `yaml:"log_retention_days"`
+	LogRetentionDays     int   `yaml:"log_retention_days"`
+	MockRetentionMinutes int64 `yaml:"mock_retention_minutes"`
 	// FrontendDir is a directory containing the built SPA (frontend/dist).
 	// When set and the directory exists, the proxy serves it at "/" with an
 	// index.html fallback. When empty, "./frontend/dist" is used if it exists.
@@ -180,11 +181,12 @@ func Defaults() *Config {
 			CooldownTime:    30 * time.Second,
 		},
 		GeneralSettings: GeneralSettings{
-			Port:             8080,
-			DatabaseURL:      "./proxy.db",
-			WriteTimeout:     2 * time.Minute,
-			BodySnippetLimit: 500,
-			LogRetentionDays: 30,
+			Port:                 8080,
+			DatabaseURL:          "./proxy.db",
+			WriteTimeout:         2 * time.Minute,
+			BodySnippetLimit:     500,
+			LogRetentionDays:     30,
+			MockRetentionMinutes: 14 * 24 * 60,
 		},
 		LogSettings: LogSettings{
 			Level:      "info",
