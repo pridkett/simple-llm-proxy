@@ -6,10 +6,14 @@ import "encoding/json"
 // tokenizers differ, so TPM admission is approximate and reconciled to reported
 // usage. Serialized input bytes provide a conservative estimate for text input.
 func (r *ChatCompletionRequest) EstimatedTokens() int {
-	data, _ := json.Marshal(struct {
+	var input any = struct {
 		Messages []Message `json:"messages"`
 		Tools    []Tool    `json:"tools,omitempty"`
-	}{r.Messages, r.Tools})
+	}{r.Messages, r.Tools}
+	if opts := r.AnthropicOptions; opts != nil && opts.ToolHistory != nil {
+		input = opts.ToolHistory
+	}
+	data, _ := json.Marshal(input)
 	output := 4096
 	if r.MaxCompletionTokens != nil {
 		output = *r.MaxCompletionTokens

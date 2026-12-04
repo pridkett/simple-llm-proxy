@@ -12,7 +12,7 @@ import (
 	"github.com/pwagstro/simple_llm_proxy/internal/costmap"
 )
 
-func messagesRequest(t *testing.T, f *migrationFixture, body, key string) (int, http.Header, []byte) {
+func messagesRequest(t *testing.T, f *migrationFixture, body, key string, betas ...string) (int, http.Header, []byte) {
 	t.Helper()
 	req, err := http.NewRequest("POST", f.url+"/v1/messages", strings.NewReader(body))
 	if err != nil {
@@ -20,6 +20,9 @@ func messagesRequest(t *testing.T, f *migrationFixture, body, key string) (int, 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("anthropic-version", "2023-06-01")
+	for _, beta := range betas {
+		req.Header.Add("anthropic-beta", beta)
+	}
 	req.Header.Set("x-api-key", key)
 	req.Header.Set("X-Session-ID", "messages-session")
 	response, err := http.DefaultClient.Do(req)
