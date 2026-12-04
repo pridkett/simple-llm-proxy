@@ -103,7 +103,7 @@
               </tr>
 
               <!-- Edit form row (shown below the webhook being edited) -->
-              <tr v-if="editingId === wh.id">
+              <tr v-if="!wh.read_only && editingId === wh.id">
                 <td colspan="5" class="px-6 py-4">
                   <div class="bg-gray-50 dark:bg-gray-900 border border-indigo-200 dark:border-indigo-800 rounded-lg p-4 ring-1 ring-indigo-100 dark:ring-indigo-900">
                     <h3 class="text-sm font-medium text-gray-700 dark:text-gray-200 mb-3">Edit Webhook</h3>

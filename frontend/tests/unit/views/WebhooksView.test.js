@@ -164,6 +164,8 @@ describe('WebhooksView', () => {
     await nextTick()
 
     // Form should appear with URL input, event checkboxes, secret input, enabled checkbox
+    expect(wrapper.findAll('input[type=url]')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('Edit Webhook')
     const inputs = wrapper.findAll('input')
     const urlInput = inputs.find((i) => i.attributes('placeholder') === 'https://example.com/webhook')
     expect(urlInput).toBeDefined()

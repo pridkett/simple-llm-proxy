@@ -92,7 +92,7 @@ let tickTimer = null
 
 const secondsAgo = computed(() => {
   if (!lastUpdated.value) return 0
-  return Math.floor((now.value - lastUpdated.value) / 1000)
+  return Math.max(0, Math.floor((now.value - lastUpdated.value) / 1000))
 })
 
 async function load() {
