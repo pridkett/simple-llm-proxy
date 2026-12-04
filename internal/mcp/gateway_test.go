@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/alexedwards/scs/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/pwagstro/simple_llm_proxy/internal/api/middleware"
+	"github.com/pwagstro/simple_llm_proxy/internal/auth"
 	"github.com/pwagstro/simple_llm_proxy/internal/config"
 	"github.com/pwagstro/simple_llm_proxy/internal/keystore"
 	"github.com/pwagstro/simple_llm_proxy/internal/storage"
@@ -86,12 +88,15 @@ func TestGatewayCredentialsAndSessions(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.MCP.CredentialKey[0] = 123
 	cfg.MCP.Servers = map[string]config.MCPServer{
-		"personal": {URL: upstream.URL + "/personal", Scope: "user", Header: "Authorization", AllowedUserIDs: []string{"alice", "bob"}},
-		"shared":   {URL: upstream.URL + "/shared", Scope: "shared", Header: "X-Api-Key", SharedKey: "shared-secret", AllowedAppKeyIDs: []int64{appKey.ID, expiredKey.ID}},
-		"redirect": {URL: upstream.URL + "/redirect", Scope: "none", AllowedAppKeyIDs: []int64{appKey.ID}},
+		"personal":  {URL: upstream.URL + "/personal", Scope: "user", Header: "Authorization", AllowedUserIDs: []string{"alice", "bob"}},
+		"ungranted": {URL: upstream.URL + "/shared", Scope: "shared", Header: "X-Api-Key", SharedKey: "shared-secret"},
+		"shared":    {URL: upstream.URL + "/shared", Scope: "shared", Header: "X-Api-Key", SharedKey: "shared-secret", AllowedAppKeyIDs: []int64{appKey.ID, expiredKey.ID}},
+		"redirect":  {URL: upstream.URL + "/redirect", Scope: "none", AllowedAppKeyIDs: []int64{appKey.ID}},
 	}
 
 	g := newGateway(cfg, store, keystore.NewRateLimiter(), upstream.Client().Transport)
+	issuer := newClientIssuer(t)
+	g.clientOAuth = issuer.verifier
 	sm := scs.New()
 	routes := chi.NewRouter()
 	g.register(routes, sm, config.LocalAdminSettings{})
@@ -138,6 +143,46 @@ func TestGatewayCredentialsAndSessions(t *testing.T) {
 	}
 	alice := connect("alice", aliceCookie)
 	bob := connect("bob", map[string]string{"Cookie": cookie("bob")})
+	// These signed access tokens identify the two users of the same MCP client.
+	const endpoint = "/mcp/personal"
+	metadataPath := gatewayMetadataPrefix + endpoint
+	meta := do("GET", metadataPath, "", "", nil)
+	var metadata auth.MCPResourceMetadata
+	must(t, json.Unmarshal(meta.Body.Bytes(), &metadata))
+	if metadata.Resource != gatewayOrigin+endpoint || !slices.Equal(metadata.AuthorizationServers, []string{issuer.url}) || !slices.Equal(metadata.ScopesSupported, []string{auth.MCPGatewayScope}) {
+		t.Fatalf("unexpected resource metadata: %+v", metadata)
+	}
+	challenge := do("POST", endpoint, "", "{}", nil)
+	check(challenge, 401)
+	if !strings.Contains(challenge.Header().Get("WWW-Authenticate"), gatewayOrigin+metadataPath) {
+		t.Fatal("missing resource discovery challenge")
+	}
+	check(do("GET", gatewayMetadataPrefix+"/mcp/missing", "", "", nil), 404)
+	check(do("GET", gatewayMetadataPrefix+"/mcp/shared", "", "", nil), 404)
+	oauthCall := func(token string, headers map[string]string) *httptest.ResponseRecorder {
+		return do("POST", endpoint, token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, headers)
+	}
+	oauthAlice := issuer.token(t, "alice", endpoint, auth.MCPGatewayScope)
+	oauthBob := issuer.token(t, "bob", endpoint, auth.MCPGatewayScope)
+	aliceResponse := oauthCall(oauthAlice, nil)
+	check(aliceResponse, 200)
+	bobResponse := oauthCall(oauthBob, map[string]string{"X-OpenWebUI-User-Id": "alice"})
+	check(bobResponse, 200)
+	if !strings.Contains(aliceResponse.Body.String(), `"account":"alice"`) || !strings.Contains(bobResponse.Body.String(), `"account":"bob"`) {
+		t.Fatal("gateway OAuth did not select the user's personal key")
+	}
+	check(oauthCall(oauthBob, map[string]string{sessionHeader: aliceResponse.Header().Get(sessionHeader)}), 404)
+	check(oauthCall(issuer.token(t, "carol", endpoint, auth.MCPGatewayScope), nil), 403)
+	check(oauthCall(issuer.token(t, "", endpoint, auth.MCPGatewayScope), nil), 401)
+	check(oauthCall(issuer.token(t, "alice", "/mcp/shared", auth.MCPGatewayScope), nil), 401)
+	check(oauthCall(issuer.token(t, "alice", auth.MCPManagementPath, auth.MCPGatewayScope), nil), 401)
+	check(oauthCall(issuer.token(t, "alice", endpoint, auth.MCPReadScope), nil), 403)
+	badIssuer := issuer
+	badIssuer.url = "https://other.example.test"
+	check(oauthCall(badIssuer.token(t, "alice", endpoint, auth.MCPGatewayScope), nil), 401)
+	wrongSigner := issuer
+	wrongSigner.signer = newClientIssuer(t).signer
+	check(oauthCall(wrongSigner.token(t, "alice", endpoint, auth.MCPGatewayScope), nil), 401)
 	status := do("GET", "/api/mcp/connections/", "", "", aliceCookie)
 	check(status, 200)
 	if !strings.Contains(status.Body.String(), `"key_set":true`) || strings.Contains(status.Body.String(), "alice-upstream") || strings.Contains(status.Body.String(), alice) {
@@ -151,15 +196,17 @@ func TestGatewayCredentialsAndSessions(t *testing.T) {
 
 	const message = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
 	check(do("POST", "/mcp/personal", appToken, message, nil), 403)
+	check(do("POST", "/mcp/ungranted", appToken, message, nil), 403)
 	check(do("POST", "/mcp/shared", alice, message, nil), 401)
 	check(do("POST", "/mcp/shared", "master", message, nil), 401)
 	check(do("POST", "/mcp/shared", appToken, message, map[string]string{"Origin": "https://untrusted.test"}), 403)
+	callsBeforeShared := upstreamCalls.Load()
 	check(do("POST", "/mcp/shared?target=other", appToken, message, map[string]string{
 		"Cookie": "fake=secret", "X-Api-Key": "override", "X-Forwarded-Host": "other.test",
 	}), 200)
 	redirect := do("POST", "/mcp/redirect", appToken, message, nil)
 	check(redirect, 502)
-	if redirect.Header().Get("Location") != "" || upstreamCalls.Load() != 2 {
+	if redirect.Header().Get("Location") != "" || upstreamCalls.Load() != callsBeforeShared+2 {
 		t.Fatal("redirect must stay inside the gateway")
 	}
 	aliceCall := do("POST", "/mcp/personal", alice, message, nil)

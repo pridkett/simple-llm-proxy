@@ -17,6 +17,7 @@ import (
 const (
 	MCPManagementPath = "/api/v1/mcp"
 	MCPMetadataPath   = "/.well-known/oauth-protected-resource" + MCPManagementPath
+	MCPGatewayScope   = "mcp:invoke"
 	MCPReadScope      = "proxy:read"
 	MCPWriteScope     = "proxy:keys:write"
 )
@@ -83,41 +84,41 @@ type MCPResourceMetadata struct {
 	BearerMethodsSupported []string `json:"bearer_methods_supported"`
 }
 
-func (a *MCPOAuth) Metadata() MCPResourceMetadata {
+func (a *MCPOAuth) Metadata(path string, scopes ...string) MCPResourceMetadata {
 	return MCPResourceMetadata{
-		Resource:               a.Origin + MCPManagementPath,
+		Resource:               a.Origin + path,
 		AuthorizationServers:   []string{a.issuer},
-		ScopesSupported:        []string{MCPReadScope, MCPWriteScope},
+		ScopesSupported:        scopes,
 		BearerMethodsSupported: []string{"header"},
 	}
 }
 
-// Scopes verifies an RFC 9068 access token for this MCP resource.
-func (a *MCPOAuth) Scopes(ctx context.Context, raw string) ([]string, bool) {
+// VerifyResource checks a JWT access token against the configured issuer and canonical resource.
+func (a *MCPOAuth) VerifyResource(ctx context.Context, raw, path string) (subject string, scopes []string, valid bool) {
 	if len(raw) > 16<<10 {
-		return nil, false
+		return "", nil, false
 	}
 	jws, err := jose.ParseSignedCompact(raw, accessTokenAlgorithms)
 	if err != nil || len(jws.Signatures) != 1 {
-		return nil, false
+		return "", nil, false
 	}
 	typ, _ := jws.Signatures[0].Protected.ExtraHeaders["typ"].(string)
 	if !strings.EqualFold(typ, "at+jwt") && !strings.EqualFold(typ, "application/at+jwt") {
-		return nil, false
+		return "", nil, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	token, err := a.verifier.Verify(ctx, raw)
-	if err != nil || token.Issuer != a.issuer || token.Subject == "" || !token.Expiry.After(time.Now()) ||
-		!slices.Contains(token.Audience, a.Origin+MCPManagementPath) ||
+	if err != nil || token.Issuer != a.issuer || strings.TrimSpace(token.Subject) == "" || !token.Expiry.After(time.Now()) ||
+		!slices.Contains(token.Audience, a.Origin+path) ||
 		!(len(token.Audience) == 1 || len(token.Audience) == 2 && slices.Contains(token.Audience, a.issuer)) {
-		return nil, false
+		return "", nil, false
 	}
 	var claims struct {
 		Scope string `json:"scope"`
 	}
 	if err := token.Claims(&claims); err != nil {
-		return nil, false
+		return "", nil, false
 	}
-	return strings.Fields(claims.Scope), true
+	return token.Subject, strings.Fields(claims.Scope), true
 }

@@ -176,7 +176,7 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 	})
 
 	handler.RegisterManagementMCP(mux, store, reloader.Config, oidcProvider)
-	mcp.Register(mux, reloader.Config(), store, sm, rl)
+	mcp.Register(mux, reloader.Config(), store, sm, rl, oidcProvider)
 
 	// SPA static serving (production / Docker): serve the built frontend at "/"
 	// when a dist directory is available. Explicit config wins; otherwise fall

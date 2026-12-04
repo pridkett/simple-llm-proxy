@@ -15,6 +15,7 @@ import (
 
 	"github.com/alexedwards/scs/v2"
 	"github.com/go-chi/chi/v5"
+	"github.com/pwagstro/simple_llm_proxy/internal/auth"
 	"github.com/pwagstro/simple_llm_proxy/internal/config"
 	"github.com/pwagstro/simple_llm_proxy/internal/keystore"
 	"github.com/pwagstro/simple_llm_proxy/internal/storage"
@@ -125,6 +126,8 @@ func TestOAuthGateway(t *testing.T) {
 	}
 
 	g := newGateway(cfg, store, keystore.NewRateLimiter(), upstream.Client().Transport)
+	issuer := newClientIssuer(t)
+	g.clientOAuth = issuer.verifier
 	sm := scs.New()
 	routes := chi.NewRouter()
 	g.register(routes, sm, config.LocalAdminSettings{})
@@ -199,6 +202,14 @@ func TestOAuthGateway(t *testing.T) {
 	status(do("GET", callback, alice, ""), 400)
 	status(do("GET", start("personal", "bob", bob), bob, ""), 303)
 	status(do("GET", start("shared", "shared", admin), admin, ""), 303)
+	// Bob's gateway OAuth grant works before he has minted a legacy token.
+	bobAccess := issuer.token(t, "bob", "/mcp/personal", auth.MCPGatewayScope)
+	response := do("POST", "/mcp/personal", nil, bobAccess)
+	status(response, 200)
+	if !strings.Contains(response.Body.String(), `"account":"bob"`) {
+		t.Fatal("wrong upstream OAuth account")
+	}
+	status(do("POST", "/mcp/personal", nil, appToken), 403)
 	aliceToken := mint(t, do("POST", personalToken, alice, ""))
 	bobToken := mint(t, do("POST", personalToken, bob, ""))
 	status(do("POST", "/api/mcp/connections/shared/token", admin, ""), 404)
@@ -218,6 +229,7 @@ func TestOAuthGateway(t *testing.T) {
 	}
 	for _, call := range []struct{ path, token, account string }{
 		{"/mcp/personal", bobToken, "bob"}, {"/mcp/shared", appToken, "shared"},
+		{"/mcp/personal", issuer.token(t, "alice", "/mcp/personal", auth.MCPGatewayScope), "alice"},
 	} {
 		response := do("POST", call.path, nil, call.token)
 		status(response, 200)
@@ -235,6 +247,7 @@ func TestOAuthGateway(t *testing.T) {
 	}
 	status(do("DELETE", "/api/mcp/oauth/personal", alice, ""), 204)
 	status(do("POST", "/mcp/personal", nil, aliceToken), 401)
+	status(do("POST", "/mcp/personal", nil, issuer.token(t, "alice", "/mcp/personal", auth.MCPGatewayScope)), 403)
 	status(do("POST", personalToken, alice, ""), 409)
 	status(do("DELETE", "/api/mcp/oauth/shared", admin, ""), 204)
 	status(do("POST", "/mcp/shared", nil, appToken), 403)

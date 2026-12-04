@@ -15,6 +15,7 @@ import (
 )
 
 type MCPSettings struct {
+	GatewayOAuth  bool                 `yaml:"gateway_oauth" json:"-"`
 	CredentialKey [32]byte             `yaml:"-" json:"-"`
 	Servers       map[string]MCPServer `yaml:"servers" json:"-"`
 	Management    MCPManagement        `yaml:"-" json:"-"`
@@ -65,6 +66,7 @@ func parseMCPSettings(value any, cfg *Config) error {
 		return fmt.Errorf("mcp must be a mapping")
 	}
 	var input struct {
+		GatewayOAuth  bool                 `yaml:"gateway_oauth"`
 		CredentialKey string               `yaml:"credential_key"`
 		Servers       map[string]MCPServer `yaml:"servers"`
 		Management    struct {
@@ -85,9 +87,10 @@ func parseMCPSettings(value any, cfg *Config) error {
 	}
 
 	management := MCPManagement{OAuth: input.Management.OAuth}
-	if management.OAuth && (mcpHTTPSURL(cfg.OIDCSettings.IssuerURL) == nil ||
+	cfg.MCP.GatewayOAuth = input.GatewayOAuth
+	if (management.OAuth || input.GatewayOAuth) && (mcpHTTPSURL(cfg.OIDCSettings.IssuerURL) == nil ||
 		mcpHTTPSURL(cfg.OIDCSettings.RedirectURL) == nil || cfg.OIDCSettings.ClientID == "") {
-		return fmt.Errorf("mcp.management.oauth requires an HTTPS OIDC issuer and callback and an OIDC client ID")
+		return fmt.Errorf("MCP OAuth requires an HTTPS OIDC issuer and callback and an OIDC client ID")
 	}
 	for _, credential := range []struct {
 		name, value string

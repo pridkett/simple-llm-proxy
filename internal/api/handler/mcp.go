@@ -44,7 +44,7 @@ func RegisterManagementMCP(r chi.Router, store storage.Storage, getCfg func() *c
 		challenge = fmt.Sprintf("Bearer resource_metadata=%q, scope=%q", origin+auth.MCPMetadataPath, auth.MCPReadScope)
 		r.Get(auth.MCPMetadataPath, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(oauth.Metadata())
+			json.NewEncoder(w).Encode(oauth.Metadata(auth.MCPManagementPath, auth.MCPReadScope, auth.MCPWriteScope))
 		})
 	} else if callback, err := url.Parse(cfg.OIDCSettings.RedirectURL); err == nil && callback.Host != "" {
 		origin = callback.Scheme + "://" + callback.Host
@@ -82,7 +82,7 @@ func RegisterManagementMCP(r chi.Router, store storage.Storage, getCfg func() *c
 					return
 				}
 				if oauth != nil {
-					if scopes, valid := oauth.Scopes(r.Context(), token); valid {
+					if _, scopes, valid := oauth.VerifyResource(r.Context(), token, auth.MCPManagementPath); valid {
 						switch {
 						case !slices.Contains(scopes, auth.MCPReadScope):
 							w.Header().Set("WWW-Authenticate", challenge+`, error="insufficient_scope"`)

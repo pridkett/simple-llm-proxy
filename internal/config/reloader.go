@@ -74,7 +74,10 @@ func (r *Reloader) ReloadWithApply(apply func(*Config) error) (*Config, error) {
 	if cfg.MCP.Management != r.Config().MCP.Management {
 		return nil, fmt.Errorf("changes to mcp.management require a server restart")
 	}
-	if cfg.MCP.Management.OAuth && cfg.OIDCSettings != r.Config().OIDCSettings {
+	if cfg.MCP.GatewayOAuth != r.Config().MCP.GatewayOAuth {
+		return nil, fmt.Errorf("changes to mcp.gateway_oauth require a server restart")
+	}
+	if (cfg.MCP.Management.OAuth || cfg.MCP.GatewayOAuth) && cfg.OIDCSettings != r.Config().OIDCSettings {
 		return nil, fmt.Errorf("changes to MCP OAuth issuer or OIDC settings require a server restart")
 	}
 
