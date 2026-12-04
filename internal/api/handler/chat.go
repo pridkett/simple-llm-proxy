@@ -551,6 +551,23 @@ func logRequest(p logRequestParams) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	log := p.entry()
+	if err := p.Store.LogRequest(ctx, log); err != nil {
+		fmt.Fprintf(os.Stderr, "logRequest: failed to write usage log (request_id=%s): %v\n", log.RequestID, err)
+	}
+
+	// Credit the spend accumulator after DB write.
+	if p.APIKeyID != nil && p.SpendAcc != nil && log.TotalCost > 0 {
+		p.SpendAcc.Credit(*p.APIKeyID, log.TotalCost)
+	}
+
+	// Credit the pool budget accumulator after DB write (BUDGET-02).
+	if p.Budget != nil && p.PoolName != "" && log.TotalCost > 0 {
+		p.Budget.Credit(p.PoolName, log.TotalCost)
+	}
+}
+
+func (p logRequestParams) entry() *storage.RequestLog {
 	usageKnown := p.Usage != nil
 	if p.Usage == nil {
 		p.Usage = &model.Usage{}
@@ -561,7 +578,7 @@ func logRequest(p logRequestParams) {
 		totalCost = computeCost(p.CostMap, p.Deployment, p.Usage)
 	}
 
-	log := &storage.RequestLog{
+	return &storage.RequestLog{
 		RequestID:        p.RequestID,
 		SessionID:        p.SessionID,
 		ClientUserID:     p.ClientUserID,
@@ -584,20 +601,6 @@ func logRequest(p logRequestParams) {
 		ReqBodySnippet:   p.ReqBodySnippet,         // Phase 14: nil *string → SQL NULL when disabled
 		CacheReadTokens:  p.Usage.CacheReadTokens,  // INSTR-04: 0 for non-Anthropic
 		CacheWriteTokens: p.Usage.CacheWriteTokens, // INSTR-04: 0 for non-Anthropic
-	}
-
-	if err := p.Store.LogRequest(ctx, log); err != nil {
-		fmt.Fprintf(os.Stderr, "logRequest: failed to write usage log (request_id=%s): %v\n", log.RequestID, err)
-	}
-
-	// Credit the spend accumulator after DB write.
-	if p.APIKeyID != nil && p.SpendAcc != nil && log.TotalCost > 0 {
-		p.SpendAcc.Credit(*p.APIKeyID, log.TotalCost)
-	}
-
-	// Credit the pool budget accumulator after DB write (BUDGET-02).
-	if p.Budget != nil && p.PoolName != "" && totalCost > 0 {
-		p.Budget.Credit(p.PoolName, totalCost)
 	}
 }
 

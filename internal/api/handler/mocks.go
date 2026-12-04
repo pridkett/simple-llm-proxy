@@ -43,7 +43,7 @@ func mockFrom(ctx context.Context) *mockCall {
 }
 func supportedMockPath(path string) bool {
 	switch path {
-	case "/v1/chat/completions", "/v1/responses", "/v1/messages":
+	case "/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/decisions", "/decisions", "/v1/systemone", "/systemone":
 		return true
 	}
 	modelMethod, ok := strings.CutPrefix(path, "/v1beta/models/")
@@ -166,6 +166,9 @@ func handleMock(w http.ResponseWriter, req *http.Request, acc *callAccounting, s
 		acc.responseStatus = 500
 		model.WriteRequestError(w, req, model.ErrInternal("mock lookup failed"))
 		return true
+	}
+	if (r != nil || m.mode == "must") && (acc.endpoint == "/v1/decisions" || acc.endpoint == "/v1/systemone") {
+		w.Header().Set("X-Request-Cost", "0")
 	}
 	if r == nil {
 		w.Header().Set("X-SLP-Mock-Status", "miss")

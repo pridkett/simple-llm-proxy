@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/pwagstro/simple_llm_proxy/internal/accounting"
 	"github.com/pwagstro/simple_llm_proxy/internal/api/middleware"
 	"github.com/pwagstro/simple_llm_proxy/internal/config"
 	"github.com/pwagstro/simple_llm_proxy/internal/keystore"
@@ -64,6 +65,24 @@ func Decisions(r *router.Router, store storage.Storage, sa *keystore.SpendAccumu
 			model.WriteError(w, model.ErrBadRequest("model is not declared as a decision model"))
 			return
 		}
+		endpoint := "/v1/" + format
+		var keyID *int64
+		sticky := ""
+		if ck != nil {
+			id := ck.Key.ID
+			keyID = &id
+			sticky = ck.Key.KeyHash
+		}
+		var acc *callAccounting
+		if mockFrom(ctx) != nil {
+			ctx, acc = startAccounting(ctx, w, req, store, sa, nil, r, decisionReq.Model, endpoint, sessionID, keyID, false)
+			// Decisions preserve the public protocol body, including provider extensions.
+			acc.inline = false
+			defer acc.close()
+			if handleMock(w, req, acc, false) {
+				return
+			}
+		}
 		// Preflight candidates without consuming RPM or cooling down incompatible
 		// providers. The same predicate is evaluated during routing after reloads.
 		eligible := func(d *provider.Deployment) bool {
@@ -84,20 +103,26 @@ func Decisions(r *router.Router, store storage.Storage, sa *keystore.SpendAccumu
 			}
 		}
 		if !compatible {
+			if acc != nil {
+				acc.responseStatus = http.StatusBadRequest
+				setAccountingHeaders(w, acc.complete())
+			}
 			model.WriteError(w, model.ErrBadRequest("no compatible decision deployment: "+lastErr.Error()))
 			return
-		}
-		var keyID *int64
-		sticky := ""
-		if ck != nil {
-			id := ck.Key.ID
-			keyID = &id
-			sticky = ck.Key.KeyHash
 		}
 		ctx, operation := beginOperation(ctx, tracer, "decision", decisionReq.Model, false, sessionID)
 		defer operation.end()
 		if operation != nil {
-			operation.span.SetAttributes(attribute.String("llmproxy.decision.endpoint", "/v1/"+format))
+			operation.span.SetAttributes(attribute.String("llmproxy.decision.endpoint", endpoint))
+		}
+		options := router.RouteOptions{EstimatedTokens: decisionReq.EstimatedTokens(), Eligible: eligible}
+		if acc != nil {
+			options.BeforeAttempt = func(d *provider.Deployment, pool string) {
+				acc.attemptCtx = acc.collector.Begin(ctx, d.ProviderName, d.ModelName, d.ActualModel, d.DeploymentKey(), pool, "estimate_only", nil)
+			}
+			options.AfterAttempt = func(_ *model.ChatCompletionResponse, err error) {
+				accounting.EndAttempt(acc.attemptCtx, err)
+			}
 		}
 		var response *model.DecisionResponse
 		result := r.Route(ctx, decisionReq.Model, sticky, func(d *provider.Deployment) (*model.ChatCompletionResponse, provider.Stream, error) {
@@ -114,7 +139,7 @@ func Decisions(r *router.Router, store storage.Storage, sa *keystore.SpendAccumu
 				return nil, nil, err
 			}
 			return &model.ChatCompletionResponse{Usage: response.Usage}, nil, nil
-		}, router.RouteOptions{EstimatedTokens: decisionReq.EstimatedTokens(), Eligible: eligible})
+		}, options)
 		requestID := middleware.RequestIDFromContext(ctx)
 		emitRoutingEvents(dispatcher, r, result, decisionReq.Model, requestID)
 		cfg := getCfg()
@@ -122,6 +147,17 @@ func Decisions(r *router.Router, store storage.Storage, sa *keystore.SpendAccumu
 		if cfg.BodySnippetLimit > 0 {
 			value := middleware.ReqBodySnippetFromContext(ctx)
 			snippet = &value
+		}
+		writeLog := func(d *provider.Deployment, status int, usage *model.Usage, cost float64, responseSnippet string) {
+			logged := *d
+			logged.ModelName = decisionReq.Model
+			params := logRequestParams{Store: store, Deployment: &logged, Endpoint: endpoint, APIKeyID: keyID, Usage: usage, TotalCost: cost, CostKnown: true, Status: status, StartTime: start, RequestID: requestID, SessionID: sessionID, ClientUserID: middleware.ClientUserIDFromContext(ctx), PoolName: result.PoolName, ReqBodySnippet: snippet, RespBodySnippet: responseSnippet}
+			if acc != nil {
+				acc.decisionLog = params.entry()
+				acc.complete()
+			} else if store != nil {
+				logRequest(params)
+			}
 		}
 		d := result.DeploymentUsed
 		if d == nil && len(result.DeploymentsTried) > 0 {
@@ -144,11 +180,10 @@ func Decisions(r *router.Router, store storage.Storage, sa *keystore.SpendAccumu
 			if d == nil {
 				d = &provider.Deployment{ModelName: decisionReq.Model}
 			}
-			if store != nil {
-				logged := *d
-				logged.ModelName = decisionReq.Model
-				logRequest(logRequestParams{Store: store, Deployment: &logged, Endpoint: "/v1/" + format, APIKeyID: keyID, Status: err.StatusCode, StartTime: start, RequestID: requestID, SessionID: sessionID, ClientUserID: middleware.ClientUserIDFromContext(req.Context()), PoolName: result.PoolName, CostKnown: true, ReqBodySnippet: snippet})
+			if acc != nil {
+				acc.err = result.Error
 			}
+			writeLog(d, err.StatusCode, nil, 0, "")
 			model.WriteError(w, err)
 			return
 		}
@@ -158,26 +193,29 @@ func Decisions(r *router.Router, store storage.Storage, sa *keystore.SpendAccumu
 		if operation != nil {
 			operation.span.SetAttributes(attribute.String("llmproxy.decision.protocol", d.Decision.Protocol))
 		}
-		// Spend is credited synchronously before returning so the next call sees
-		// the new key/pool balance. LogRequest must not credit it a second time.
-		if keyID != nil && sa != nil && cost > 0 {
-			sa.Credit(*keyID, cost)
-		}
-		if result.PoolName != "" && cost > 0 {
-			r.BudgetManager().Credit(result.PoolName, cost)
+		if acc != nil {
+			// Accounting credits the key and pool when the mock's live call finalizes.
+			accounting.ObserveDecision(acc.attemptCtx, response.Usage, response.Fields["usage"], cost, known)
+		} else if cost > 0 {
+			if keyID != nil && sa != nil {
+				sa.Credit(*keyID, cost)
+			}
+			if result.PoolName != "" {
+				r.BudgetManager().Credit(result.PoolName, cost)
+			}
 		}
 		if store != nil {
-			logged := *d
-			logged.ModelName = decisionReq.Model
 			body, _ := json.Marshal(response.Fields)
-			logRequest(logRequestParams{Store: store, Deployment: &logged, Endpoint: "/v1/" + format, APIKeyID: keyID, Usage: response.Usage, TotalCost: cost, CostKnown: true, Status: http.StatusOK, StartTime: start, RequestID: requestID, SessionID: sessionID, ClientUserID: middleware.ClientUserIDFromContext(req.Context()), PoolName: result.PoolName, ReqBodySnippet: snippet, RespBodySnippet: decisionSnippet(body, cfg.BodySnippetLimit)})
+			writeLog(d, http.StatusOK, response.Usage, cost, decisionSnippet(body, cfg.BodySnippetLimit))
 		}
 		router.SetRouteHeaders(w, result)
 		if known {
 			w.Header().Set("X-Request-Cost", strconv.FormatFloat(cost, 'g', -1, 64))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(response.Fields)
+		if err := json.NewEncoder(w).Encode(response.Fields); acc != nil {
+			acc.err = err
+		}
 	}
 }
 

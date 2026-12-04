@@ -33,7 +33,11 @@ func buildPaths() *openapi3.Paths {
 	addMediaPaths(paths)
 	addGeminiPaths(paths)
 	addAccountingContract(paths)
-	for _, path := range []string{"/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1beta/models/{model}:generateContent", "/v1beta/models/{model}:streamGenerateContent"} {
+	for _, path := range []string{
+		"/v1/chat/completions", "/v1/responses", "/v1/messages",
+		"/v1beta/models/{model}:generateContent", "/v1beta/models/{model}:streamGenerateContent",
+		"/v1/decisions", "/decisions", "/v1/systemone", "/systemone",
+	} {
 		op := paths.Value(path).Post
 		op.AddParameter(openapi3.NewHeaderParameter("X-SLP-Mock-Responses").WithSchema(openapi3.NewStringSchema().WithEnum("false", "true", "must")).WithDescription("Record on a miss with true. Require a per-key recording with must (404 on miss)."))
 		op.AddParameter(openapi3.NewHeaderParameter("X-SLP-Mock-Fast").WithSchema(openapi3.NewBoolSchema()).WithDescription("Skip recorded playback delays."))

@@ -468,9 +468,9 @@ hit or miss. On hits, `X-SLP-Mock-ID` identifies the recording. Streaming
 replays follow the original flush timing. Add `X-SLP-Mock-Fast: true` to
 skip waits. Usage inside the model response is preserved and replay costs $0.
 
-Chat Completions, foreground full-history Responses, Anthropic Messages, and
-Gemini generateContent and streamGenerateContent support recording. The
-default lifetime is 14 days. Set `general_settings.mock_retention_minutes`
+Chat Completions, foreground full-history Responses, Anthropic Messages, Gemini
+generateContent and streamGenerateContent, Decisions, and System One support
+recording. The default lifetime is 14 days. Set `general_settings.mock_retention_minutes`
 or override it for new recordings with `X-SLP-Mock-Retention-Minutes`.
 Negative values retain indefinitely and zero skips storage. Recordings are
 limited to 8 MiB and 65,536 flushes. The Logs page has a response mocking

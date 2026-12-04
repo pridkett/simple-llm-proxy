@@ -63,7 +63,10 @@ type Pricing struct {
 	CacheWrite *string `json:"cache_write_per_token"`
 }
 type Attempt struct {
-	nativeCaptured  bool
+	nativeCaptured   bool
+	decisionEstimate *string
+	decisionPartial  bool
+
 	NativeUsage     json.RawMessage       `json:"native_usage,omitempty"`
 	AudioGeneration *AudioGenerationUsage `json:"audio_generation,omitempty"`
 	Provider        string                `json:"provider"`
@@ -168,6 +171,36 @@ func ObserveUsage(ctx context.Context, u *model.Usage) {
 		ref.c.mu.Lock()
 		defer ref.c.mu.Unlock()
 		observeUsage(&ref.c.record.Attempts[ref.index], u)
+	}
+}
+
+// ObserveDecision records normalized usage and the configured decision price.
+// Decision usage excludes cache hits and writes from PromptTokens.
+func ObserveDecision(ctx context.Context, u *model.Usage, native json.RawMessage, cost float64, known bool) {
+	ref, ok := ctx.Value(attemptKey{}).(attemptRef)
+	if !ok {
+		return
+	}
+	ref.c.mu.Lock()
+	defer ref.c.mu.Unlock()
+	a := &ref.c.record.Attempts[ref.index]
+	a.NativeUsage = native
+	if u != nil {
+		read, write := int64(u.CacheReadTokens), int64(u.CacheWriteTokens)
+		a.Usage = Usage{
+			Source: "upstream", InputTokens: ptr(int64(u.PromptTokens) + read + write),
+			OutputTokens: ptr(int64(u.CompletionTokens)), TotalTokens: ptr(int64(u.TotalTokens)),
+			InputDetails: InputDetails{CacheReadTokens: ptr(read), CacheWriteTokens: ptr(write)},
+		}
+	}
+	if known || cost > 0 {
+		amount, err := Decimal(rate(cost))
+		if err != nil {
+			warn(a, "invalid configured decision cost")
+			return
+		}
+		a.decisionEstimate = &amount
+		a.decisionPartial = !known
 	}
 }
 func observeUsage(a *Attempt, u *model.Usage) {
@@ -407,7 +440,7 @@ func (c *Collector) Snapshot(final bool) *Record {
 	for i := range r.Attempts {
 		a := &r.Attempts[i]
 		price(a)
-		if a.Cost.Source == "estimate" && (a.Status == "failed" || a.Status == "interrupted" || a.Status == "pending" && final) {
+		if a.Cost.Source == "estimate" && (a.decisionPartial || a.Status == "failed" || a.Status == "interrupted" || a.Status == "pending" && final) {
 			partial = true
 		}
 		if a.Status == "pending" && final {
@@ -494,7 +527,7 @@ func aggregateUsage(r *Record) {
 }
 func price(a *Attempt) {
 	a.Cost.Components = nil
-	a.Cost.EstimatedAmount = nil
+	a.Cost.EstimatedAmount = a.decisionEstimate
 	a.Cost.Amount = nil
 	a.Cost.Source = "unknown"
 	if usage := a.AudioGeneration; usage != nil && usage.USDPerSecond != nil {

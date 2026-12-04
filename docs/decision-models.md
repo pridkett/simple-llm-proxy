@@ -195,6 +195,18 @@ are text-only, so leave `modalities` at its default. The adapter (for example
 Decision or Guardian) is chosen by the server's `DECISION_ADAPTER_NAME`, not per
 request; run one server per adapter and give each its own alias.
 
+## Record and replay a decision
+
+Send `X-SLP-Mock-Responses: true` with an application key that can use the
+decision model. The proxy records the first successful response for that request
+and key. Use `must` to require a recording and return HTTP 404 on a miss. Use
+`X-SLP-Mock-Fast: true` to skip replay delays. Send the same public path every
+time, including whether it starts with `/v1`. Replays preserve the recorded
+answers and usage in the JSON body and return `X-Request-Cost: 0`.
+
+The [mock response controls](../README.md#mock-responses) also cover retention
+and management with `/v1/mocks`.
+
 ## Grant key access
 
 App keys require **both** `allow_decisions: true` and a matching requested alias
