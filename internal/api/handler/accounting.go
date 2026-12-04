@@ -40,6 +40,7 @@ type callAccounting struct {
 	start                               time.Time
 	deployment                          *provider.Deployment
 	logParams                           *logRequestParams
+	decisionLog                         *storage.RequestLog
 	err                                 error
 	record                              *accounting.Record
 }
@@ -152,6 +153,14 @@ func creditAccounting(rec *accounting.Record, sa *keystore.SpendAccumulator, bud
 	}
 }
 func (s *callAccounting) logEntry(rec *accounting.Record) *storage.RequestLog {
+	if entry := s.decisionLog; entry != nil {
+		known := rec.Cost.Amount != nil
+		entry.AccountingID = rec.ID
+		entry.CostKnown = &known
+		entry.CostSource = rec.Cost.Source
+		entry.CostCoverage = rec.Coverage
+		return entry
+	}
 	if len(rec.Attempts) == 0 {
 		if s.mockLocal || mockFrom(s.ctx) != nil {
 			status := s.responseStatus
