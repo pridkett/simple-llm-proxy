@@ -1,4 +1,4 @@
-# HTTPS MCP gateway
+# MCP gateway
 
 For the proxy's own usage and app-key tools, see the
 [management MCP server](management-mcp.md).
@@ -6,7 +6,7 @@ For the proxy's own usage and app-key tools, see the
 Each operator-registered server gets a native Streamable HTTP endpoint at
 `/mcp/{name}`. Configure this URL separately in your MCP client. For Open WebUI,
 add an external tool server of type MCP (Streamable HTTP) with Bearer auth. The
-gateway uses HTTPS to reach each upstream. Serve the proxy over HTTPS for
+gateway uses HTTPS for URL registrations. Container registrations run locally. Serve the proxy over HTTPS for
 remote clients.
 
 ## Register a server
@@ -57,7 +57,7 @@ The relay supports JSON and SSE responses, including legacy Streamable HTTP
 sessions and modern per-request metadata. Legacy session handles expire after
 one hour or a proxy restart. Requests are limited to 2 MiB, and individual
 requests and streams time out after 110 seconds. Use a client and upstream
-with a compatible MCP revision. Managed local servers are tracked separately.
+with a compatible MCP revision.
 
 ## Connect an OAuth upstream
 
@@ -102,3 +102,59 @@ if the provider rejects the grant. Disconnect removes the proxy's stored
 grant and revokes the personal gateway token, when applicable. Revoke the
 grant at the provider if you also want to end it there. Native OAuth sign-in
 to the gateway itself and the client-credentials grant are follow-up work.
+
+## Run an offline stdio tool server
+
+The Time server can run centrally. It uses the system clock and timezone data
+bundled in its image. Keep filesystem, desktop automation, and browser-profile
+servers on the user's machine. This adapter exposes tool discovery and tool
+calls. Choose tools that work offline with fresh process state on every call,
+including across pagination. Select images without embedded credentials or declared volumes. Review tools
+for access to process environment or files before granting callers access.
+
+Use a proxy host with the Docker CLI on its PATH and a dedicated rootless
+Docker engine that enforces CPU, memory and PID limits. Engine administrators
+can inspect container credentials. For a containerized proxy, build the
+`managed-mcp` Dockerfile target and connect it to that engine. Give the proxy
+user access to the dedicated engine socket. Access to a rootful host Docker
+socket grants host-administrator privileges.
+
+Build the example on the engine used by the proxy. Its Dockerfile pins the
+upstream Time image and relocates its interpreter for the unprivileged user.
+
+```sh
+docker build --quiet deploy/mcp-time
+```
+
+Paste the returned full image ID into the registration and select an existing
+application key ID. Restart the proxy, then connect to `/mcp/time` with that
+key. The client can list tools and call `get_current_time` with
+`{"timezone":"UTC"}`.
+
+```yaml
+mcp:
+  servers:
+    time:
+      container:
+        image: "sha256:<64 hex characters from the build>"
+        command: [/app/.venv/bin/mcp-server-time, --local-timezone=UTC]
+      credential_scope: none
+      allowed_app_key_ids: [42]
+```
+
+Registry references of the form `repository@sha256:<digest>` also work.
+Pre-pull those images on the engine. Each list or call starts a new stdio
+session in the selected image and removes its container on completion or
+cancellation. The gateway admits up to four concurrent container operations
+per proxy process. Each runs as UID/GID 65534 with half a CPU, 128 MiB of
+memory, 32 processes, a read-only root, a 16 MiB temporary directory, and
+networking disabled. The gateway request deadline is 110 seconds. Images
+must include GNU-compatible `/usr/bin/timeout` for the independent 115-second
+watchdog and accept the configured command as an absolute executable path.
+
+Shared and user registrations use the gateway grants and connection setup
+described above. The container receives the admitted caller's raw upstream
+credential in `MCP_UPSTREAM_CREDENTIAL`. Choose an image that consumes that
+variable directly. For OAuth, supply an explicit HTTPS `oauth.resource` for
+provider discovery. Changing the image or command requires reconnecting
+personal credentials. Client HTTP headers are handled by the gateway.

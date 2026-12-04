@@ -222,7 +222,8 @@ general_settings:
 #     read_token: os.environ/PROXY_MCP_READ_TOKEN
 #     write_token: os.environ/PROXY_MCP_WRITE_TOKEN
 #     oauth: false
-#   # Upstream HTTPS MCP gateway at /mcp/{name}.
+#   # HTTPS and managed stdio registrations at /mcp/{name}.
+#   # See docs/mcp.md for the pinned offline Time server example.
 #   # Required for user grants and OAuth. Generate with openssl rand -base64 32.
 #   credential_key: os.environ/MCP_CREDENTIAL_KEY
 #   servers:
