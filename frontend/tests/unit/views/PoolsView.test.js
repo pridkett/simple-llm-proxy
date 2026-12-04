@@ -196,7 +196,10 @@ describe('PoolsView', () => {
     await pauseBtn.trigger('click')
     expect(pauseBtn.text()).toBe('Resume')
 
+    vi.setSystemTime(Date.now() + 500) // Resume between one-second display ticks.
     await pauseBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Updated 0s ago')
     expect(pauseBtn.text()).toBe('Pause')
   })
 
