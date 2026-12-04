@@ -74,7 +74,7 @@ func chatCompletions(r *router.Router, store storage.Storage, sa *keystore.Spend
 			sessionID, err = decodeSessionRequest(req, &input, true)
 			if err == nil {
 				var translated *model.ChatCompletionRequest
-				translated, err = input.ChatRequest()
+				translated, err = input.ChatRequest(req.Header.Values("anthropic-beta")...)
 				if err == nil {
 					chatReq = *translated
 				}
@@ -191,6 +191,10 @@ func chatCompletions(r *router.Router, store storage.Storage, sa *keystore.Spend
 		// Route() owns all retry/failover logic. The callback performs the
 		// actual provider call; Route selects deployments and handles failover.
 		result := r.Route(ctx, chatReq.Model, stickyKey, func(d *provider.Deployment) (*model.ChatCompletionResponse, provider.Stream, error) {
+			if options := chatReq.AnthropicOptions; options != nil && options.ToolHistory != nil && d.Provider.Name() != "anthropic" {
+				return nil, nil, provider.NewHTTPError(d.ProviderName, http.StatusBadRequest, nil, nil,
+					errors.New("mid-conversation or deferred tools require a native Anthropic Messages deployment"))
+			}
 			ctx := acc.attemptCtx
 			providerReq := chatReq
 			providerReq.Model = d.ActualModel

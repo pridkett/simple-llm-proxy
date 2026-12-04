@@ -56,18 +56,22 @@ func (p *Provider) SupportsEmbeddings() bool {
 // Anthropic request/response types
 
 type anthropicRequest struct {
+	anthropicParameters
+	Messages []anthropicMessage `json:"messages"`
+	System   string             `json:"system,omitempty"`
+	Tools    []anthropicTool    `json:"tools,omitempty"`
+}
+
+type anthropicParameters struct {
 	ToolChoice   map[string]any           `json:"tool_choice,omitempty"`
 	OutputConfig map[string]any           `json:"output_config,omitempty"`
 	Thinking     *model.AnthropicThinking `json:"thinking,omitempty"`
 	Model        string                   `json:"model"`
-	Messages     []anthropicMessage       `json:"messages"`
 	MaxTokens    int                      `json:"max_tokens"`
-	System       string                   `json:"system,omitempty"`
 	Temperature  *float64                 `json:"temperature,omitempty"`
 	TopP         *float64                 `json:"top_p,omitempty"`
 	StopSeq      []string                 `json:"stop_sequences,omitempty"`
 	Stream       bool                     `json:"stream,omitempty"`
-	Tools        []anthropicTool          `json:"tools,omitempty"`
 	CacheControl *anthropicCacheControl   `json:"cache_control,omitempty"`
 }
 
@@ -142,13 +146,21 @@ type anthropicError struct {
 	} `json:"error"`
 }
 
-func (p *Provider) ChatCompletion(ctx context.Context, req *model.ChatCompletionRequest) (*model.ChatCompletionResponse, error) {
+func (p *Provider) messagesRequest(ctx context.Context, req *model.ChatCompletionRequest, stream bool) (*http.Request, error) {
 	anthReq, err := p.translateRequest(req)
 	if err != nil {
 		return nil, err
 	}
 
-	body, err := json.Marshal(anthReq)
+	anthReq.Stream = stream
+	var payload any = anthReq
+	if options := req.AnthropicOptions; options != nil && options.ToolHistory != nil {
+		payload = struct {
+			anthropicParameters
+			*model.AnthropicToolHistory
+		}{anthReq.anthropicParameters, options.ToolHistory}
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling request: %w", err)
 	}
@@ -165,6 +177,25 @@ func (p *Provider) ChatCompletion(ctx context.Context, req *model.ChatCompletion
 	httpReq.Header.Set("x-api-key", p.apiKey)
 	httpReq.Header.Set("anthropic-version", anthropicVersion)
 
+	if options := req.AnthropicOptions; options != nil && options.ToolHistory != nil && options.ToolHistory.Beta != "" {
+		beta := options.ToolHistory.Beta
+		configured := httpReq.Header.Get("anthropic-beta")
+		if configured != "" {
+			beta = configured + "," + beta
+		}
+		httpReq.Header.Set("anthropic-beta", beta)
+	}
+	if stream {
+		httpReq.Header.Set("Accept", "text/event-stream")
+	}
+	return httpReq, nil
+}
+
+func (p *Provider) ChatCompletion(ctx context.Context, req *model.ChatCompletionRequest) (*model.ChatCompletionResponse, error) {
+	httpReq, err := p.messagesRequest(ctx, req, false)
+	if err != nil {
+		return nil, err
+	}
 	resp, err := provider.Do(p.client, httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("making request: %w", err)
@@ -190,30 +221,10 @@ func (p *Provider) ChatCompletion(ctx context.Context, req *model.ChatCompletion
 }
 
 func (p *Provider) ChatCompletionStream(ctx context.Context, req *model.ChatCompletionRequest) (provider.Stream, error) {
-	anthReq, err := p.translateRequest(req)
+	httpReq, err := p.messagesRequest(ctx, req, true)
 	if err != nil {
 		return nil, err
 	}
-	anthReq.Stream = true
-
-	body, err := json.Marshal(anthReq)
-	if err != nil {
-		return nil, fmt.Errorf("marshaling request: %w", err)
-	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", p.baseURL+"/messages", bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("creating request: %w", err)
-	}
-
-	for name, value := range p.extraHeaders {
-		httpReq.Header.Set(name, value)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("x-api-key", p.apiKey)
-	httpReq.Header.Set("anthropic-version", anthropicVersion)
-	httpReq.Header.Set("Accept", "text/event-stream")
-
 	resp, err := provider.Do(p.client, httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("making request: %w", err)
@@ -286,12 +297,12 @@ func (p *Provider) Embeddings(ctx context.Context, req *model.EmbeddingsRequest)
 }
 
 func (p *Provider) translateRequest(req *model.ChatCompletionRequest) (*anthropicRequest, error) {
-	anthReq := &anthropicRequest{
+	anthReq := &anthropicRequest{anthropicParameters: anthropicParameters{
 		Model:       req.Model,
 		Temperature: req.Temperature,
 		TopP:        req.TopP,
 		StopSeq:     req.Stop,
-	}
+	}}
 	if p.promptCaching {
 		anthReq.CacheControl = &anthropicCacheControl{Type: "ephemeral"}
 	}
@@ -338,7 +349,7 @@ func (p *Provider) translateRequest(req *model.ChatCompletionRequest) (*anthropi
 		}
 	}
 
-	if len(anthReq.Tools) > 0 {
+	if len(anthReq.Tools) > 0 || (req.AnthropicOptions != nil && req.AnthropicOptions.ToolHistory != nil && req.ToolChoice != nil) {
 		choice := map[string]any{"type": "auto"}
 		switch v := req.ToolChoice.(type) {
 		case string:
@@ -376,7 +387,7 @@ func (p *Provider) translateRequest(req *model.ChatCompletionRequest) (*anthropi
 
 	if options := req.AnthropicOptions; options != nil {
 		// Tool continuations need signed reasoning blocks, which the proxy cannot replay.
-		if !hasTools {
+		if !hasTools && options.ToolHistory == nil {
 			anthReq.Thinking = options.Thinking
 		}
 		if options.Effort != "" {

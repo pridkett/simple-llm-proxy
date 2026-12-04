@@ -563,12 +563,22 @@ with a `Tool error:` prefix. Vision and tool use require a capable target model.
 
 Native Anthropic deployments receive `output_config.effort` and, when the
 request contains neither tools nor tool history, `thinking` mode, budget, and
-display settings. Claude model support varies. The proxy skips assistant
+display settings. Claude model support varies. The portable translator skips assistant
 thinking history and returns text and tool calls. It accepts
 `thinking.block_binding` and `eager_input_streaming` for client compatibility.
 
+On native Anthropic deployments, Messages requests can retain the initial
+client tool list (including `defer_loading`) and change tools in ordered
+`role: "system"` turns. Send `anthropic-beta: inline-tools-2026-09-15` for
+inline definitions, same-name schema replacements, or references. Reference
+changes also accept `mid-conversation-tool-changes-2026-07-01`. The proxy
+forwards the selected tool beta alongside operator-configured headers and
+preserves earlier tool calls and results. A selected non-Anthropic deployment,
+including a failover target, returns an Anthropic HTTP 400 before dispatch.
+Native deployments enforce model-specific beta support.
+
 Unsupported fields and content types return HTTP 400, including `top_k`,
-server tools, documents, and mid-conversation tool changes. Token counting,
+server tools and documents. Token counting,
 batches, and files endpoints are not implemented. Cache-control hints are
 accepted but do not guarantee provider caching. A matched `stop_sequence` is
 returned only when the upstream reports it. Other providers may report

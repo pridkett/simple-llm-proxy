@@ -30,8 +30,33 @@ type ChatCompletionRequest struct {
 }
 
 type AnthropicOptions struct {
-	Thinking *AnthropicThinking
-	Effort   string
+	ToolHistory *AnthropicToolHistory
+	Thinking    *AnthropicThinking
+	Effort      string
+}
+
+type AnthropicMessage struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+type AnthropicTool struct {
+	Type                string          `json:"type,omitempty"`
+	Name                string          `json:"name"`
+	Description         string          `json:"description,omitempty"`
+	InputSchema         json.RawMessage `json:"input_schema"`
+	Strict              *bool           `json:"strict,omitempty"`
+	CacheControl        json.RawMessage `json:"cache_control,omitempty"`
+	DeferLoading        *bool           `json:"defer_loading,omitempty"`
+	EagerInputStreaming *bool           `json:"eager_input_streaming,omitempty"`
+}
+
+// AnthropicToolHistory preserves the validated Messages wire order and initial tool set.
+type AnthropicToolHistory struct {
+	Beta     string             `json:"-"`
+	System   json.RawMessage    `json:"system,omitempty"`
+	Messages []AnthropicMessage `json:"messages"`
+	Tools    []AnthropicTool    `json:"tools,omitempty"`
 }
 
 type AnthropicThinking struct {

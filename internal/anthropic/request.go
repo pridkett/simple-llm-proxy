@@ -39,10 +39,7 @@ type ThinkingConfig struct {
 	BlockBinding json.RawMessage `json:"block_binding,omitempty"`
 }
 
-type Message struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
-}
+type Message = model.AnthropicMessage
 
 type Block struct {
 	Type      string          `json:"type"`
@@ -65,15 +62,7 @@ type Block struct {
 	CacheControl json.RawMessage `json:"cache_control,omitempty"`
 }
 
-type Tool struct {
-	Type                string          `json:"type,omitempty"`
-	Name                string          `json:"name"`
-	Description         string          `json:"description,omitempty"`
-	InputSchema         json.RawMessage `json:"input_schema"`
-	Strict              *bool           `json:"strict,omitempty"`
-	CacheControl        json.RawMessage `json:"cache_control,omitempty"`
-	EagerInputStreaming *bool           `json:"eager_input_streaming,omitempty"`
-}
+type Tool = model.AnthropicTool
 
 type ToolChoice struct {
 	Type                   string `json:"type"`
@@ -106,7 +95,7 @@ func blocks(raw json.RawMessage) ([]Block, error) {
 	return result, nil
 }
 
-func (r *Request) ChatRequest() (*model.ChatCompletionRequest, error) {
+func (r *Request) ChatRequest(betaHeaders ...string) (*model.ChatCompletionRequest, error) {
 	if strings.TrimSpace(r.Model) == "" || r.MaxTokens <= 0 || len(r.Messages) == 0 {
 		return nil, fmt.Errorf("model, positive max_tokens, and nonempty messages are required")
 	}
@@ -132,7 +121,20 @@ func (r *Request) ChatRequest() (*model.ChatCompletionRequest, error) {
 	if len(r.OutputConfig) > 0 && json.Unmarshal(r.OutputConfig, &output) == nil {
 		options.Effort = output.Effort
 	}
-	if options.Thinking != nil || options.Effort != "" {
+	names := map[string]bool{}
+	for _, tool := range r.Tools {
+		if names[tool.Name] || !validClientTool(tool) {
+			return nil, fmt.Errorf("tools require unique names and object input_schema; only client tools are supported")
+		}
+		names[tool.Name] = true
+		chat.Tools = append(chat.Tools, model.Tool{Type: "function", Function: model.FunctionDef{Name: tool.Name, Description: tool.Description, Parameters: tool.InputSchema, Strict: tool.Strict}})
+	}
+	history, err := r.toolHistory(names, betaHeaders)
+	if err != nil {
+		return nil, err
+	}
+	options.ToolHistory = history
+	if history != nil || options.Thinking != nil || options.Effort != "" {
 		chat.AnthropicOptions = &options
 	}
 	if r.Stream {
@@ -156,6 +158,11 @@ func (r *Request) ChatRequest() (*model.ChatCompletionRequest, error) {
 		chat.Messages = append(chat.Messages, model.Message{Role: "system", Content: strings.Join(texts, "\n\n")})
 	}
 	for i, msg := range r.Messages {
+		if msg.Role == "system" {
+			// The native adapter retains this validated turn in its original position.
+			chat.Messages = append(chat.Messages, model.Message{Role: msg.Role, Content: msg.Content})
+			continue
+		}
 		if msg.Role != "user" && msg.Role != "assistant" {
 			return nil, fmt.Errorf("messages[%d]: role must be user or assistant", i)
 		}
@@ -226,15 +233,6 @@ func (r *Request) ChatRequest() (*model.ChatCompletionRequest, error) {
 			}
 			chat.Messages = append(chat.Messages, out)
 		}
-	}
-	names := map[string]bool{}
-	for _, tool := range r.Tools {
-		var schema map[string]json.RawMessage
-		if (tool.Type != "" && tool.Type != "custom") || tool.Name == "" || names[tool.Name] || json.Unmarshal(tool.InputSchema, &schema) != nil || string(schema["type"]) != `"object"` {
-			return nil, fmt.Errorf("tools require unique names and object input_schema; only client tools are supported")
-		}
-		names[tool.Name] = true
-		chat.Tools = append(chat.Tools, model.Tool{Type: "function", Function: model.FunctionDef{Name: tool.Name, Description: tool.Description, Parameters: tool.InputSchema, Strict: tool.Strict}})
 	}
 	if c := r.ToolChoice; c != nil {
 		switch c.Type {
