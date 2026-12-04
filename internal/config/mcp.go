@@ -28,14 +28,23 @@ type MCPManagement struct {
 
 func (c MCPManagement) Enabled() bool { return c != (MCPManagement{}) }
 
+// MCPContainer selects an operator-pinned stdio tool server.
+type MCPContainer struct {
+	Image   string   `yaml:"image"`
+	Command []string `yaml:"command"`
+}
+
+var mcpImage = regexp.MustCompile(`^([a-z0-9][a-z0-9._:/-]*@)?sha256:[a-f0-9]{64}$`)
+
 type MCPServer struct {
-	URL              string    `yaml:"url"`
-	Scope            string    `yaml:"credential_scope"`
-	Header           string    `yaml:"credential_header"`
-	SharedKey        string    `yaml:"shared_key" json:"-"`
-	AllowedAppKeyIDs []int64   `yaml:"allowed_app_key_ids"`
-	AllowedUserIDs   []string  `yaml:"allowed_user_ids"`
-	OAuth            *MCPOAuth `yaml:"oauth" json:"-"`
+	Container        *MCPContainer `yaml:"container,omitempty" json:"container,omitempty"`
+	URL              string        `yaml:"url"`
+	Scope            string        `yaml:"credential_scope"`
+	Header           string        `yaml:"credential_header"`
+	SharedKey        string        `yaml:"shared_key" json:"-"`
+	AllowedAppKeyIDs []int64       `yaml:"allowed_app_key_ids"`
+	AllowedUserIDs   []string      `yaml:"allowed_user_ids"`
+	OAuth            *MCPOAuth     `yaml:"oauth" json:"-"`
 }
 
 type MCPOAuth struct {
@@ -116,7 +125,17 @@ func parseMCPSettings(value any, cfg *Config) error {
 			return fmt.Errorf("invalid MCP server name")
 		}
 		target := mcpHTTPSURL(server.URL)
-		if target == nil {
+		if c := server.Container; c != nil {
+			if server.URL != "" || server.Header != "" || !mcpImage.MatchString(c.Image) || len(c.Command) == 0 || !strings.HasPrefix(c.Command[0], "/") {
+				return fmt.Errorf("mcp server %q container requires a digest-pinned image and an absolute command, and excludes url and credential_header", name)
+			}
+			if server.OAuth != nil {
+				target = mcpHTTPSURL(server.OAuth.Resource)
+				if target == nil {
+					return fmt.Errorf("mcp server %q container OAuth requires an HTTPS resource", name)
+				}
+			}
+		} else if target == nil {
 			return fmt.Errorf("mcp server %q requires an HTTPS URL without credentials, query, or fragment", name)
 		}
 		if err := validateMCPAuthentication(name, &server, target); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -299,5 +300,56 @@ func TestManagementMCPOAuth(t *testing.T) {
 				t.Fatalf("unexpected OAuth response: %d %s", r.Code, r.Body)
 			}
 		})
+	}
+}
+
+// Build the pinned example in docs/mcp.md and supply its immutable image ID.
+func TestManagedMCPDocker(t *testing.T) {
+	image := os.Getenv("MCP_DOCKER_TIME_IMAGE")
+	if image == "" {
+		t.Skip("requires the pinned Time MCP image and a local Docker engine")
+	}
+	routes, store := mcpRoutes(t, fmt.Sprintf(`mcp:
+  servers:
+    time:
+      container:
+        image: %q
+        command: [/app/.venv/bin/mcp-server-time, --local-timezone=UTC]
+      credential_scope: none
+      allowed_app_key_ids: [1]
+`, image), nil)
+	ctx := t.Context()
+	team, err := store.CreateTeam(ctx, "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := store.CreateApplication(ctx, team.ID, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := "sk-app-" + strings.Repeat("a", 48)
+	hash := sha256.Sum256([]byte(token))
+	key, err := store.CreateAPIKey(ctx, app.ID, "time", "aaaaaaaa", fmt.Sprintf("%x", hash), nil, nil, nil, nil, nil)
+	if err != nil || key.ID != 1 {
+		t.Fatalf("create test key: %v", err)
+	}
+	host := httptest.NewServer(routes)
+	defer host.Close()
+	endpoint := host.URL + "/mcp/time"
+	if w := mcpHTTP(routes, "http://localhost", "/mcp/time", "", "", "127.0.0.1:1234"); w.Code != 401 {
+		t.Fatalf("anonymous request status %d", w.Code)
+	}
+	session := mcpSession(t, endpoint, token)
+	list, err := session.ListTools(ctx, nil)
+	if err != nil || len(list.Tools) == 0 {
+		t.Fatalf("list tools: %v, %v", list, err)
+	}
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_current_time", Arguments: map[string]string{"timezone": "UTC"}})
+	if err != nil || res.IsError || len(res.Content) == 0 {
+		t.Fatalf("call tool: %v, %v", res, err)
+	}
+	out, err := json.Marshal(res.Content)
+	if err != nil || !strings.Contains(string(out), "UTC") {
+		t.Fatalf("unexpected time result %s", out)
 	}
 }

@@ -39,6 +39,10 @@ func (g *gateway) relay(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if server.Container != nil {
+		g.serveContainer(w, r, name, server.Container, caller.credential)
+		return
+	}
 	upstream, ok := g.upstreamRequest(w, r, server, caller)
 	if !ok {
 		return

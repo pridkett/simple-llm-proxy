@@ -32,15 +32,16 @@ type registration struct {
 }
 
 type gateway struct {
-	servers     map[string]registration
-	keys        storage.Storage
-	connections storage.MCPStore
-	oauthStore  storage.MCPOAuthStore
-	oauth       oauthState
-	limiter     *keystore.RateLimiter
-	credentials cipher.AEAD
-	sessions    cipher.AEAD
-	transport   http.RoundTripper
+	servers      map[string]registration
+	keys         storage.Storage
+	connections  storage.MCPStore
+	oauthStore   storage.MCPOAuthStore
+	oauth        oauthState
+	limiter      *keystore.RateLimiter
+	credentials  cipher.AEAD
+	sessions     cipher.AEAD
+	managedSlots chan struct{}
+	transport    http.RoundTripper
 }
 
 func Register(mux chi.Router, cfg *config.Config, store storage.Storage, sm *scs.SessionManager, limiter *keystore.RateLimiter) {
@@ -83,12 +84,16 @@ func newGateway(cfg *config.Config, store storage.Storage, limiter *keystore.Rat
 		keys:    store, connections: connections, limiter: limiter, oauthStore: oauthStore,
 		oauth:       oauthState{pending: make(map[string]pendingOAuth)},
 		credentials: newAEAD(cfg.MCP.CredentialKey), sessions: newAEAD(sessionKey),
-		transport: transport,
+		transport: transport, managedSlots: make(chan struct{}, 4),
 	}
 	for name, server := range cfg.MCP.Servers {
 		// Reusing an alias for another resource, header, or identity namespace
 		// must not reuse the previous registration's personal credentials.
 		binding := digest(strings.Join([]string{name, server.URL, server.Scope, server.Header, cfg.OIDCSettings.IssuerURL}, "\x00"))
+		if server.Container != nil {
+			settings, _ := json.Marshal(server.Container)
+			binding = digest(binding + string(settings))
+		}
 		if server.OAuth != nil {
 			settings, _ := json.Marshal(server.OAuth)
 			binding = digest(binding + string(settings))

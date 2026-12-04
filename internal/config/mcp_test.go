@@ -54,3 +54,29 @@ mcp:
 		})
 	}
 }
+
+func TestMCPContainerRegistration(t *testing.T) {
+	const settings = `mcp:
+  servers:
+    time:
+      container:
+        image: example/time@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        command: [/usr/bin/time-server]
+      credential_scope: none
+`
+	if _, err := Parse([]byte(settings)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ from, to string }{
+		{"example/time@sha256:" + strings.Repeat("a", 64), "example/time:latest"},
+		{"example/time@", "--option@"},
+		{"/usr/bin/time-server", "relative"},
+		{"credential_scope:", "url: https://example.org/mcp\n      credential_scope:"},
+		{"credential_scope:", "credential_header: X-Api-Key\n      credential_scope:"},
+		{"command:", "privileged: true\n        command:"},
+	} {
+		if _, err := Parse([]byte(strings.Replace(settings, tc.from, tc.to, 1))); err == nil {
+			t.Errorf("accepted invalid registration with %q", tc.to)
+		}
+	}
+}

@@ -25,7 +25,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /out/proxy ./cmd/proxy
 
 # --- Stage 3: runtime -------------------------------------------------------
-FROM alpine:3.21
+FROM alpine:3.21 AS runtime
 RUN apk add --no-cache ca-certificates tzdata && adduser -D -H proxy
 WORKDIR /app
 RUN mkdir -p /data && chown proxy:proxy /data
@@ -40,3 +40,11 @@ EXPOSE 8080
 # volume (e.g. /data/proxy.db) for persistence.
 ENTRYPOINT ["/app/proxy"]
 CMD ["-config", "/app/config.yaml"]
+
+# Opt-in variant for operators using a dedicated rootless Docker engine.
+FROM runtime AS managed-mcp
+USER root
+RUN apk add --no-cache docker-cli
+USER proxy
+
+FROM runtime AS default
