@@ -80,3 +80,18 @@ func TestMCPContainerRegistration(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayOAuthRequiresOIDC(t *testing.T) {
+	const cfg = `mcp: {gateway_oauth: true}
+oidc_settings: {issuer_url: https://identity.example.org, redirect_url: https://proxy.example.org/auth/callback, client_id: browser}
+`
+	parsed, err := Parse([]byte(cfg))
+	if err != nil || !parsed.MCP.GatewayOAuth || parsed.MCP.Management.OAuth {
+		t.Fatalf("gateway-only OAuth config: %v", err)
+	}
+	for _, setting := range []string{"https://identity.example.org", "https://proxy.example.org/auth/callback", "browser"} {
+		if _, err := Parse([]byte(strings.Replace(cfg, setting, "''", 1))); err == nil {
+			t.Errorf("accepted missing %s", setting)
+		}
+	}
+}

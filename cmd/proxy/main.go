@@ -142,7 +142,7 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("failed to initialize OIDC provider")
 	}
-	if cfg.MCP.Management.OAuth {
+	if cfg.MCP.Management.OAuth || cfg.MCP.GatewayOAuth {
 		oidcProvider.MCP, err = auth.NewMCPOAuth(context.Background(), oidcProvider.Provider,
 			cfg.OIDCSettings.IssuerURL, cfg.OIDCSettings.RedirectURL)
 		if err != nil {

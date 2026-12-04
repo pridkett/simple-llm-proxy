@@ -215,6 +215,8 @@ general_settings:
 
 # Optional Streamable HTTP MCP services. Restart after changes.
 # mcp:
+#   # Let OAuth clients sign in as users at /mcp/{name}. See docs/mcp.md.
+#   gateway_oauth: false
 #   # Remote access to the proxy's own tools at /api/v1/mcp.
 #   # Set one or more of the following. Each static token is
 #   # sk-proxy-mcp- followed by 64 hex characters.

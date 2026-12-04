@@ -5,7 +5,7 @@ For the proxy's own usage and app-key tools, see the
 
 Each operator-registered server gets a native Streamable HTTP endpoint at
 `/mcp/{name}`. Configure this URL separately in your MCP client. For Open WebUI,
-add an external tool server of type MCP (Streamable HTTP) with Bearer auth. The
+add an external tool server of type MCP (Streamable HTTP) with Bearer or OAuth 2.1 authentication. The
 gateway uses HTTPS for URL registrations. Container registrations run locally. Serve the proxy over HTTPS for
 remote clients.
 
@@ -40,7 +40,7 @@ authentication, cookies, and routing headers.
 
 ## Connect a client
 
-For a user grant, open **MCP Connections**, enter an upstream key if required,
+For a manually issued bearer token, open **MCP Connections**, enter an upstream key if required,
 and issue a gateway token. Copy it into the client as a Bearer token. The
 page displays it once. Each user has one gateway token per server, expiring
 after 30 days. Issuing a replacement revokes the previous token immediately
@@ -58,6 +58,42 @@ sessions and modern per-request metadata. Legacy session handles expire after
 one hour or a proxy restart. Requests are limited to 2 MiB, and individual
 requests and streams time out after 110 seconds. Use a client and upstream
 with a compatible MCP revision.
+
+## Sign in to the gateway from Open WebUI
+
+Enable `mcp.gateway_oauth: true` and restart the proxy. Configure the HTTPS
+issuer, browser client ID, and public HTTPS callback under `oidc_settings`.
+Each registration with `allowed_user_ids` publishes its own resource metadata.
+For example, with callback `https://proxy.example.org/auth/callback` and
+registration `reports`, expose both paths through your reverse proxy:
+
+- `/mcp/reports` is the tool endpoint and its full HTTPS URL is the OAuth audience.
+- `/.well-known/oauth-protected-resource/mcp/reports` advertises the resource,
+  the configured issuer, and the `mcp:invoke` scope. A request without a token
+  gets a 401 challenge pointing to this document.
+
+At the issuer, register the exact tool URL as an API resource and define
+`mcp:invoke` as a user-delegated permission. Register Open WebUI as an
+authorization-code client with PKCE and its displayed callback URI. Grant this
+client and the intended users access to the resource. The issuer must support
+resource indicators and sign JWT access tokens with type `at+jwt`. Configure
+it to issue the same stable user subject (`sub`) to the gateway as the proxy
+sees at browser login. With pairwise subjects, this requires a common subject
+namespace. Reserve this permission for end-user grants.
+
+In Open WebUI, add the tool URL under **Settings → Integrations → External
+Tool Servers**. Select **MCP (Streamable HTTP)** and **OAuth 2.1 (Static)**,
+enter the registered client credentials, register the client, and save.
+Each user enables the tool in chat and completes authorization. For a personal
+upstream, each user must also save their key or connect their upstream account
+in the proxy's **MCP Connections** page. The gateway selects that connection
+using the verified subject. See the [Open WebUI MCP setup guide](https://docs.openwebui.com/features/extensibility/mcp/).
+
+To check a deployment, connect two users to distinct upstream accounts, then
+run a tool that identifies the current account from each user's chat. For a
+shared Bearer connection, grant its application key ID only to the intended
+shared registration. The same key should receive 403 on personal registrations
+and on any shared registration that omits it.
 
 ## Connect an OAuth upstream
 
@@ -91,7 +127,7 @@ origin as the MCP server. Provider discovery requests use fixed HTTPS
 origins and disallow redirects.
 
 For personal OAuth, each granted user selects **Connect upstream** in MCP
-Connections and then issues a gateway token. For shared OAuth, set
+Connections. Clients can then sign in to the gateway or use a manually issued gateway token. For shared OAuth, set
 `credential_scope: shared`, omit `shared_key`, and assign the caller grants.
 A proxy admin connects the designated upstream account. Admin access to
 manage that connection is separate from permission to call the MCP endpoint.
@@ -100,8 +136,8 @@ The proxy stores access and refresh tokens encrypted. It refreshes expiring
 tokens when the provider supplies a refresh token. Use **Reconnect upstream**
 if the provider rejects the grant. Disconnect removes the proxy's stored
 grant and revokes the personal gateway token, when applicable. Revoke the
-grant at the provider if you also want to end it there. Native OAuth sign-in
-to the gateway itself and the client-credentials grant are follow-up work.
+grant at the provider if you also want to end it there. Manage gateway OAuth
+consent separately at the gateway issuer.
 
 ## Run an offline stdio tool server
 

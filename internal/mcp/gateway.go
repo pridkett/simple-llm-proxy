@@ -19,6 +19,7 @@ import (
 	"github.com/alexedwards/scs/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/pwagstro/simple_llm_proxy/internal/api/middleware"
+	"github.com/pwagstro/simple_llm_proxy/internal/auth"
 	"github.com/pwagstro/simple_llm_proxy/internal/config"
 	"github.com/pwagstro/simple_llm_proxy/internal/keystore"
 	"github.com/pwagstro/simple_llm_proxy/internal/storage"
@@ -29,6 +30,7 @@ const tokenPrefix = "sk-mcp-"
 type registration struct {
 	config.MCPServer
 	binding string
+	path    string
 }
 
 type gateway struct {
@@ -36,6 +38,7 @@ type gateway struct {
 	keys         storage.Storage
 	connections  storage.MCPStore
 	oauthStore   storage.MCPOAuthStore
+	clientOAuth  *auth.MCPOAuth
 	oauth        oauthState
 	limiter      *keystore.RateLimiter
 	credentials  cipher.AEAD
@@ -44,7 +47,7 @@ type gateway struct {
 	transport    http.RoundTripper
 }
 
-func Register(mux chi.Router, cfg *config.Config, store storage.Storage, sm *scs.SessionManager, limiter *keystore.RateLimiter) {
+func Register(mux chi.Router, cfg *config.Config, store storage.Storage, sm *scs.SessionManager, limiter *keystore.RateLimiter, provider *auth.OIDCProvider) {
 	// Expose an empty list in the dashboard when the registry is disabled.
 	if store == nil {
 		return
@@ -54,10 +57,23 @@ func Register(mux chi.Router, cfg *config.Config, store storage.Storage, sm *scs
 	transport.ResponseHeaderTimeout = 30 * time.Second
 	transport.MaxResponseHeaderBytes = 64 << 10
 	g := newGateway(cfg, store, limiter, transport)
+	if cfg.MCP.GatewayOAuth && provider != nil {
+		g.clientOAuth = provider.MCP
+	}
 	g.register(mux, sm, cfg.LocalAdmin)
 }
 
 func (g *gateway) register(mux chi.Router, sm *scs.SessionManager, localAdmin config.LocalAdminSettings) {
+	if g.clientOAuth != nil {
+		mux.Get(gatewayMetadataPrefix+"/mcp/{server}", func(w http.ResponseWriter, r *http.Request) {
+			server, ok := g.servers[chi.URLParam(r, "server")]
+			if !ok || len(server.AllowedUserIDs) == 0 {
+				http.NotFound(w, r)
+				return
+			}
+			writeJSON(w, http.StatusOK, g.clientOAuth.Metadata(server.path, auth.MCPGatewayScope))
+		})
+	}
 	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
 		mux.MethodFunc(method, "/mcp/{server}", g.relay)
 	}
@@ -98,7 +114,7 @@ func newGateway(cfg *config.Config, store storage.Storage, limiter *keystore.Rat
 			settings, _ := json.Marshal(server.OAuth)
 			binding = digest(binding + string(settings))
 		}
-		g.servers[name] = registration{server, binding}
+		g.servers[name] = registration{MCPServer: server, binding: binding, path: "/mcp/" + name}
 	}
 	return g
 }
@@ -124,52 +140,22 @@ func (g *gateway) authorize(w http.ResponseWriter, r *http.Request, server regis
 	var userID string
 	token, ok := bearer(r)
 	if !ok {
-		unauthorized(w)
+		g.unauthorized(w, server)
 		return caller, false
 	}
-	if strings.HasPrefix(token, tokenPrefix) && g.connections != nil {
-		hash := digest(token)
-		connection, err := g.connections.GetMCPConnectionByToken(r.Context(), server.binding, hash, time.Now().Unix())
-		if err != nil {
-			fail(w, 500, "storage_error", "Could not check MCP access.")
+	if !strings.HasPrefix(token, "sk-app-") {
+		caller, userID, ok = g.authorizeUser(w, r, server, token)
+		if !ok {
 			return caller, false
-		}
-		if connection == nil {
-			unauthorized(w)
-			return caller, false
-		}
-		if !slices.Contains(server.AllowedUserIDs, connection.UserID) {
-			fail(w, 403, "access_denied", "This user is not granted access to the server.")
-			return caller, false
-		}
-		userID = connection.UserID
-		caller.actor = "user:" + userID
-		caller.generation = hash
-		if server.Scope == "user" && server.OAuth == nil {
-			if len(connection.Ciphertext) == 0 {
-				fail(w, 403, "connection_required", "Connect your upstream account in MCP Connections.")
-				return caller, false
-			}
-			key, err := g.credentials.Open(nil, nil, connection.Ciphertext, credentialBinding(server, connection.UserID))
-			if err != nil {
-				fail(w, 403, "connection_required", "Replace your upstream key in MCP Connections.")
-				return caller, false
-			}
-			caller.credential = string(key)
-			caller.generation = digest(hash + string(connection.Ciphertext))
 		}
 	} else {
-		if !strings.HasPrefix(token, "sk-app-") {
-			unauthorized(w)
-			return caller, false
-		}
 		key, err := g.keys.GetAPIKeyByHash(r.Context(), digest(token))
 		if err != nil {
 			fail(w, 500, "storage_error", "Could not check MCP access.")
 			return caller, false
 		}
 		if key == nil || !key.IsUsableAt(time.Now()) {
-			unauthorized(w)
+			g.unauthorized(w, server)
 			return caller, false
 		}
 		if server.Scope == "user" || !slices.Contains(server.AllowedAppKeyIDs, key.ID) {
@@ -207,6 +193,72 @@ func (g *gateway) authorize(w http.ResponseWriter, r *http.Request, server regis
 	return caller, true
 }
 
+func (g *gateway) authorizeUser(w http.ResponseWriter, r *http.Request, server registration, token string) (admission, string, bool) {
+	var caller admission
+	var userID string
+	var connection *storage.MCPConnection
+	var err error
+	if strings.HasPrefix(token, tokenPrefix) {
+		if g.connections != nil {
+			connection, err = g.connections.GetMCPConnectionByToken(r.Context(), server.binding, digest(token), time.Now().Unix())
+		}
+		if err != nil {
+			fail(w, 500, "storage_error", "Could not check MCP access.")
+			return caller, "", false
+		}
+		if connection == nil {
+			g.unauthorized(w, server)
+			return caller, "", false
+		}
+		userID = connection.UserID
+		caller.generation = digest(token)
+	} else {
+		if !g.offersOAuth(server) {
+			g.unauthorized(w, server)
+			return caller, "", false
+		}
+		subject, scopes, valid := g.clientOAuth.VerifyResource(r.Context(), token, server.path)
+		if !valid {
+			g.unauthorized(w, server)
+			return caller, "", false
+		}
+		if !slices.Contains(scopes, auth.MCPGatewayScope) {
+			w.Header().Set("WWW-Authenticate", g.challenge(server)+`, error="insufficient_scope"`)
+			fail(w, 403, "insufficient_scope", "Gateway invocation scope is required.")
+			return caller, "", false
+		}
+		userID = subject
+		// A refreshed access token can resume this subject's upstream session.
+		caller.generation = digest("oauth:" + subject)
+	}
+	if !slices.Contains(server.AllowedUserIDs, userID) {
+		fail(w, 403, "access_denied", "This user is not granted access to the server.")
+		return caller, "", false
+	}
+	caller.actor = "user:" + userID
+	if server.Scope == "user" && server.OAuth == nil {
+		if connection == nil && g.connections != nil {
+			connection, err = g.connections.GetMCPConnection(r.Context(), server.binding, userID)
+			if err != nil {
+				fail(w, 500, "storage_error", "Could not check MCP connection.")
+				return caller, "", false
+			}
+		}
+		if connection == nil || len(connection.Ciphertext) == 0 {
+			fail(w, 403, "connection_required", "Connect your upstream account in MCP Connections.")
+			return caller, "", false
+		}
+		key, err := g.credentials.Open(nil, nil, connection.Ciphertext, credentialBinding(server, userID))
+		if err != nil {
+			fail(w, 403, "connection_required", "Replace your upstream key in MCP Connections.")
+			return caller, "", false
+		}
+		caller.credential = string(key)
+		caller.generation = digest(caller.generation + string(connection.Ciphertext))
+	}
+	return caller, userID, true
+}
+
 func credentialBinding(server registration, userID string) []byte {
 	return []byte(server.binding + "\x00" + userID)
 }
@@ -228,7 +280,7 @@ func bearer(r *http.Request) (string, bool) {
 	case strings.HasPrefix(token, tokenPrefix):
 		encoded, bytes = strings.TrimPrefix(token, tokenPrefix), 32
 	default:
-		return "", false
+		return token, len(token) <= 16<<10 && strings.Count(token, ".") == 2
 	}
 	if len(encoded) != bytes*2 {
 		return "", false
@@ -237,8 +289,21 @@ func bearer(r *http.Request) (string, bool) {
 	return token, err == nil
 }
 
-func unauthorized(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", `Bearer realm="mcp"`)
+const gatewayMetadataPrefix = "/.well-known/oauth-protected-resource"
+
+func (g *gateway) offersOAuth(server registration) bool {
+	return g.clientOAuth != nil && len(server.AllowedUserIDs) > 0
+}
+
+func (g *gateway) challenge(server registration) string {
+	if g.offersOAuth(server) {
+		return fmt.Sprintf("Bearer resource_metadata=%q, scope=%q", g.clientOAuth.Origin+gatewayMetadataPrefix+server.path, auth.MCPGatewayScope)
+	}
+	return `Bearer realm="mcp"`
+}
+
+func (g *gateway) unauthorized(w http.ResponseWriter, server registration) {
+	w.Header().Set("WWW-Authenticate", g.challenge(server))
 	fail(w, 401, "invalid_gateway_token", "A valid MCP gateway or application bearer token is required.")
 }
 
