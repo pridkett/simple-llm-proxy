@@ -22,17 +22,17 @@ import (
 
 // ElevenLabs proxies a single audio generation and returns its binary output.
 func (h Media) ElevenLabs(path string) http.HandlerFunc {
-	metadataHeader := "song-id"
+	metadataHeader, operation := "song-id", config.ElevenLabsMusic
 	if path == config.ElevenLabsSoundPath {
-		metadataHeader = "character-cost"
+		metadataHeader, operation = "character-cost", config.ElevenLabsSoundGeneration
 	}
 	route := mediaRoute{
 		providerName:        "elevenlabs",
-		operation:           "elevenlabs_audio",
+		operation:           operation,
 		stopOnUpstreamError: true,
 		eligible: func(d *provider.Deployment) bool {
 			_, supported := d.Provider.(provider.AudioGenerationProvider)
-			return supported && config.ElevenLabsAudioPath(d.ActualModel) == path
+			return supported && d.Operation == operation
 		},
 	}
 	return func(w http.ResponseWriter, req *http.Request) {
@@ -80,7 +80,13 @@ func (h Media) ElevenLabs(path string) http.HandlerFunc {
 			}
 			audio := d.Provider.(provider.AudioGenerationProvider)
 			// A reader without GetBody prevents transport replay of this POST.
-			response, err = audio.GenerateAudio(ctx, d.ActualModel, format, io.NopCloser(bytes.NewReader(body)))
+			var query url.Values
+			if format != "" {
+				query = url.Values{"output_format": {format}}
+			}
+			response, err = audio.GenerateAudio(ctx, provider.AudioRequest{
+				Path: path, Query: query, Body: io.NopCloser(bytes.NewReader(body)),
+			})
 			usage := accounting.AudioGenerationUsage{RequestedDurationMS: duration}
 			if err == nil {
 				if path == config.ElevenLabsSoundPath {

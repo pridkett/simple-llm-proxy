@@ -88,6 +88,13 @@ model_list:
   #   litellm_params:
   #     model: elevenlabs/music_v2
   #     api_key: os.environ/ELEVENLABS_API_KEY
+  # The operation is inferred from known model families. Set it explicitly for a
+  # model the proxy doesn't recognize (see ADR 025 for the values).
+  # - model_name: narrator
+  #   operation: text_to_speech
+  #   litellm_params:
+  #     model: elevenlabs/eleven_v4
+  #     api_key: os.environ/ELEVENLABS_API_KEY
 
   # OpenAI-compatible endpoint with custom base URL
   # Use api_base to point at any OpenAI-compatible service (Azure, vLLM, LM Studio, etc.)

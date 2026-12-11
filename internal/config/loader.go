@@ -294,6 +294,13 @@ func parseModelConfig(item any) (ModelConfig, error) {
 		}
 		mc.AudioCostPerSecond = &rate
 	}
+	if value, exists := m["operation"]; exists {
+		operation, ok := value.(string)
+		if !ok || strings.TrimSpace(operation) == "" {
+			return mc, fmt.Errorf("operation must be a non-empty string")
+		}
+		mc.Operation = operation
+	}
 	if value, exists := m["cost_policy"]; exists {
 		policy, ok := value.(string)
 		if !ok || (policy != "prefer_upstream" && policy != "estimate_only" && policy != "require_upstream") {

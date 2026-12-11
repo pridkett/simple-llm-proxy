@@ -475,6 +475,7 @@ func buildDeployment(mc config.ModelConfig, existing []*provider.Deployment) (*p
 		ModelName:          mc.ModelName,
 		CostPolicy:         mc.CostPolicy,
 		AudioCostPerSecond: mc.AudioCostPerSecond,
+		Operation:          mc.ElevenLabsOperation(),
 		Decision:           decisionConfig,
 		Provider:           prov,
 		ProviderName:       parsed.Provider,
@@ -489,7 +490,7 @@ func buildDeployment(mc config.ModelConfig, existing []*provider.Deployment) (*p
 			return nil, fmt.Errorf("model %q cannot mix decision and generation deployments; use separate aliases", mc.ModelName)
 		}
 		if d.ProviderName == "elevenlabs" || deployment.ProviderName == "elevenlabs" {
-			if d.ProviderName != deployment.ProviderName || config.ElevenLabsAudioPath(d.ActualModel) != config.ElevenLabsAudioPath(deployment.ActualModel) {
+			if d.ProviderName != deployment.ProviderName || d.Operation != deployment.Operation {
 				return nil, fmt.Errorf("model %q cannot mix ElevenLabs audio operations or providers; use separate aliases", mc.ModelName)
 			}
 		}

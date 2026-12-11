@@ -425,6 +425,14 @@ when neither upstream cost nor applicable local rates are available.
 
 ### ElevenLabs sound effects and music
 
+Each ElevenLabs deployment serves one operation: `sound_generation`, `music`,
+`text_to_speech`, `speech_to_text`, `speech_to_text_realtime`, `voice_changer`,
+or `voice_design`. The proxy infers it from known model families, such as
+`eleven_text_to_sound_*`, `music_*`, `scribe_*` and `eleven_v4`. For a model it
+doesn't recognize, set `operation` on the `model_list` entry. An alias can't mix
+operations. Realtime agent models (`eleven_realtime_*`) aren't supported; see
+[ADR 025](adr/025-elevenlabs-api-surface.md).
+
 Enable the ElevenLabs deployments in [the example config](config.yaml.example)
 and set `ELEVENLABS_API_KEY` in the proxy's environment. Issue each agent run
 an expiring app key with `allowed_models` set to the sound or music aliases it
