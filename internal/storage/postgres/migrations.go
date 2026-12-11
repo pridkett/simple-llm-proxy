@@ -44,6 +44,7 @@ var migrations = []string{baseline, `
      ALTER TABLE api_keys ADD COLUMN issuer_revoked_at_ms BIGINT;`,
 	sqlstore.GeminiInteractionsSchema,
 	sqlstore.MockSchema,
+	sqlstore.MockOrderIndex,
 }
 
 func (s *Storage) migrate(ctx context.Context) error {

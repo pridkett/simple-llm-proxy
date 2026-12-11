@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pwagstro/simple_llm_proxy/internal/storage"
 )
 
@@ -74,6 +75,22 @@ func MockContract(t *testing.T, ctx context.Context, s storage.Storage) {
 	}
 	if changed, err := manage.DeleteMock(ctx, key.ID, "winner"); err != nil || !changed {
 		t.Fatal("delete failed", err)
+	}
+
+	// Recordings published in the same millisecond list newest first by their
+	// time-ordered IDs (#214).
+	r.CreatedMS = now
+	var published []string
+	for _, hash := range []string{"tie-a", "tie-b", "tie-c"} {
+		r.ID = uuid.Must(uuid.NewV7()).String()
+		published = append(published, r.ID)
+		publish(hash, true)
+	}
+	for offset, want := range []string{published[2], published[1], published[0]} {
+		items, err := manage.ListMocks(ctx, key.ID, 1, offset)
+		if err != nil || len(items) != 1 || items[0].ID != want {
+			t.Fatalf("same-millisecond page %d: %v %v, want %s", offset, items, err, want)
+		}
 	}
 
 }

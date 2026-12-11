@@ -228,7 +228,9 @@ func (m *mockCall) finish(ctx context.Context) {
 		expires, _ := storage.MockExpiry(m.retention, now)
 		rec := &storage.Recording{
 			MockInfo: storage.MockInfo{
-				ID: uuid.NewString(), KeyID: middleware.APIKeyFromContext(m.acc.ctx).Key.ID,
+				// Version 7 IDs increase with time, so recordings made in the
+				// same millisecond still list newest first.
+				ID: uuid.Must(uuid.NewV7()).String(), KeyID: middleware.APIKeyFromContext(m.acc.ctx).Key.ID,
 				Model: m.acc.model, Endpoint: m.acc.endpoint, RequestID: middleware.RequestIDFromContext(m.acc.ctx),
 				CreatedMS: now.UnixMilli(), ExpiresMS: expires, DurationUS: now.Sub(w.start).Microseconds(),
 				Size: w.body.Len(), Flushes: len(w.flushes),

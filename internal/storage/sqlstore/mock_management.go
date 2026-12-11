@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Storage) ListMocks(ctx context.Context, owner int64, limit, offset int) ([]storage.MockInfo, error) {
-	rows, err := s.db.QueryContext(ctx, s.bind("SELECT "+mockColumns+" FROM response_mocks WHERE api_key_id=? AND "+liveMock+" ORDER BY created_ms DESC,id LIMIT ? OFFSET ?"), owner, time.Now().UnixMilli(), limit, offset)
+	rows, err := s.db.QueryContext(ctx, s.bind("SELECT "+mockColumns+" FROM response_mocks WHERE api_key_id=? AND "+liveMock+" ORDER BY created_ms DESC,id DESC LIMIT ? OFFSET ?"), owner, time.Now().UnixMilli(), limit, offset)
 	if err != nil {
 		return nil, err
 	}
