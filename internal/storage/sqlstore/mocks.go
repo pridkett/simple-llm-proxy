@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS mock_calls (
  outcome TEXT NOT NULL, mock_id TEXT NOT NULL, fast BOOLEAN NOT NULL
 );`
 
+// MockOrderIndex matches the newest-first listing order, which breaks
+// same-millisecond ties by the time-ordered recording ID.
+const MockOrderIndex = `DROP INDEX IF EXISTS idx_mocks_owner;
+CREATE INDEX idx_mocks_owner ON response_mocks(api_key_id, created_ms DESC, id DESC);`
+
 const mockColumns = "id,api_key_id,model,endpoint,request_id,created_ms,expires_ms,duration_us,size_bytes,flush_count"
 const liveMock = "(expires_ms IS NULL OR expires_ms > ?)"
 
