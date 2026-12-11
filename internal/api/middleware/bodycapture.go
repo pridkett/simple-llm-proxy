@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -46,14 +47,16 @@ type bodyWithClose struct {
 // group in router.go, AFTER KeyAuth so authentication is already enforced.
 // limitFn is a func() int getter so live config reloads are observed without
 // rebuilding the router.
-func BodyCapture(limitFn func() int) func(http.Handler) http.Handler {
+//
+// Requests to skipPaths are never captured: their JSON bodies carry base64 audio.
+func BodyCapture(limitFn func() int, skipPaths ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			limit := limitFn()
 			// Multipart bodies carry uploaded audio or images: a binary prefix
 			// is useless in a log and may hold sensitive recordings (ADR 025 §9).
 			mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-			if limit > 0 && r.Body != nil && !strings.HasPrefix(mediaType, "multipart/") {
+			if limit > 0 && r.Body != nil && !strings.HasPrefix(mediaType, "multipart/") && !slices.Contains(skipPaths, r.URL.Path) {
 				// Read limit+1 bytes: the +1 detects whether the body exceeds the limit
 				// without requiring a second read. We still truncate to exactly limit bytes.
 				raw, _ := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))

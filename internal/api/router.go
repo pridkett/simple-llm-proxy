@@ -78,7 +78,7 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 		mux.Use(mockRequests)
 		mux.Use(middleware.BodyCapture(func() int {
 			return reloader.Config().GeneralSettings.BodySnippetLimit
-		})) // Phase 14: capture req body snippet before json.NewDecoder; reload-aware getter
+		}, handler.VoiceDesignPath)) // Phase 14: capture req body snippet before json.NewDecoder; reload-aware getter
 
 		captureSettings := func() config.OTelMessageCapture { return reloader.Config().OTelSettings.MessageCapture }
 		for _, protocol := range []content.Protocol{content.Decisions, content.SystemOne} {
@@ -120,6 +120,8 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 		mux.With(traced).Post("/v1"+config.ElevenLabsSoundPath, media.ElevenLabs(config.ElevenLabsSoundPath))
 		mux.With(traced).Post("/v1"+config.ElevenLabsMusicPath, media.ElevenLabs(config.ElevenLabsMusicPath))
 		mux.With(traced).Post("/v1/speech-to-text", media.SpeechToText)
+		mux.With(traced).Post(handler.VoiceDesignPath, media.DesignVoice)
+		mux.With(traced).Post("/v1/text-to-voice", media.CreateVoice)
 		for _, variant := range handler.VoiceChangerVariants {
 			mux.With(traced).Post("/v1/voice-changer/{voice_id}"+variant, media.VoiceChanger(variant))
 		}

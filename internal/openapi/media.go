@@ -176,8 +176,49 @@ func addElevenLabsVoiceChangerPaths(paths *openapi3.Paths) {
 	}
 }
 
+func addElevenLabsVoiceDesignPaths(paths *openapi3.Paths) {
+	design := openapi3.NewObjectSchema().
+		WithProperty("model", openapi3.NewStringSchema()).
+		WithProperty("voice_description", openapi3.NewStringSchema().WithMinLength(20).WithMaxLength(1000)).
+		WithProperty("text", openapi3.NewStringSchema()).
+		WithProperty("auto_generate_text", openapi3.NewBoolSchema()).
+		WithProperty("loudness", openapi3.NewFloat64Schema().WithMin(-1).WithMax(1)).
+		WithProperty("seed", openapi3.NewIntegerSchema()).
+		WithProperty("guidance_scale", openapi3.NewFloat64Schema()).
+		WithProperty("stream_previews", openapi3.NewBoolSchema()).
+		WithProperty("should_enhance", openapi3.NewBoolSchema()).
+		WithProperty("remixing_session_id", openapi3.NewStringSchema()).
+		WithProperty("remixing_session_iteration_id", openapi3.NewStringSchema()).
+		WithProperty("quality", openapi3.NewFloat64Schema()).
+		WithProperty("reference_audio_base64", openapi3.NewStringSchema()).
+		WithProperty("prompt_strength", openapi3.NewFloat64Schema()).
+		WithRequired([]string{"model", "voice_description"})
+	op := mediaOperation("designVoice", "Design ElevenLabs voice previews", http.StatusOK, []string{"application/json"})
+	op.Description = "Set model to a voice_design alias. The response holds base64 audio previews and a generated_voice_id for each. Requests are limited to 8 MiB. Cost is recorded as unknown."
+	op.RequestBody = &openapi3.RequestBodyRef{Value: openapi3.NewRequestBody().WithRequired(true).WithJSONSchema(design)}
+	op.Parameters = elevenLabsQueryParameters("output_format")
+	op.Responses.Set("413", errorResponseRef("Request exceeds size limit"))
+	elevenLabsResponseHeaders(op, "request-id")
+	paths.Set("/v1/text-to-voice/design", &openapi3.PathItem{Post: op})
+
+	create := openapi3.NewObjectSchema().
+		WithProperty("model", openapi3.NewStringSchema()).
+		WithProperty("voice_name", openapi3.NewStringSchema()).
+		WithProperty("voice_description", openapi3.NewStringSchema()).
+		WithProperty("generated_voice_id", openapi3.NewStringSchema()).
+		WithProperty("labels", openapi3.NewObjectSchema()).
+		WithProperty("played_not_selected_voice_ids", openapi3.NewArraySchema().WithItems(openapi3.NewStringSchema())).
+		WithRequired([]string{"model", "voice_name", "voice_description", "generated_voice_id"})
+	op = mediaOperation("createDesignedVoice", "Save a designed voice to the ElevenLabs account (master key)", http.StatusOK, []string{"application/json"})
+	op.Description = "Requires the proxy master key, because it changes the ElevenLabs account's shared voice library. model names the voice_design alias whose credential is used."
+	op.RequestBody = &openapi3.RequestBodyRef{Value: openapi3.NewRequestBody().WithRequired(true).WithJSONSchema(create)}
+	elevenLabsResponseHeaders(op, "request-id")
+	paths.Set("/v1/text-to-voice", &openapi3.PathItem{Post: op})
+}
+
 func addElevenLabsSpeechPaths(paths *openapi3.Paths) {
 	addElevenLabsTranscriptionPath(paths)
+	addElevenLabsVoiceDesignPaths(paths)
 	addElevenLabsVoiceChangerPaths(paths)
 	for _, route := range []struct {
 		suffix, id, summary string

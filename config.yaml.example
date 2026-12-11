@@ -101,6 +101,10 @@ model_list:
   #     model: elevenlabs/scribe_v3
   #     api_key: os.environ/ELEVENLABS_API_KEY
   #   # audio_cost_per_second: 0.0001  # Optional USD estimate per second of input audio.
+  # - model_name: designer            # voice design previews; saving needs the master key
+  #   litellm_params:
+  #     model: elevenlabs/eleven_ttv_v3
+  #     api_key: os.environ/ELEVENLABS_API_KEY
   # - model_name: changer             # voice changer: cost is recorded as unknown
   #   litellm_params:
   #     model: elevenlabs/eleven_voice_changer_v2
