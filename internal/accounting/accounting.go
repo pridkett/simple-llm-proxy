@@ -105,6 +105,20 @@ func ObserveAudioGeneration(ctx context.Context, usage AudioGenerationUsage) {
 	}
 }
 
+// AudioGenerationUsageFrom returns a copy of the current attempt's audio
+// evidence, or nil when none has been observed.
+func AudioGenerationUsageFrom(ctx context.Context) *AudioGenerationUsage {
+	if ref, ok := ctx.Value(attemptKey{}).(attemptRef); ok {
+		ref.c.mu.Lock()
+		defer ref.c.mu.Unlock()
+		if usage := ref.c.record.Attempts[ref.index].AudioGeneration; usage != nil {
+			copied := *usage
+			return &copied
+		}
+	}
+	return nil
+}
+
 type Record struct {
 	ID        string    `json:"id"`
 	RequestID string    `json:"request_id"`

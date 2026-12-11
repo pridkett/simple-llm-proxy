@@ -387,6 +387,7 @@ model_list:
 | POST | `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations` | OpenAI speech, file transcription, and file translation |
 | POST | `/v1/sound-generation`, `/v1/music` | ElevenLabs sound effect and music file generation |
 | POST | `/v1/text-to-speech/{voice_id}` (+ `/stream`, `/with-timestamps`, `/stream/with-timestamps`) | ElevenLabs text to speech |
+| POST | `/v1/speech-to-text` | ElevenLabs batch transcription (streamed multipart upload) |
 | GET | `/v1/realtime`, `/v1/realtime/translations` | OpenAI Realtime WebSocket upgrade |
 | POST | `/v1/realtime/calls`, `/v1/realtime/client_secrets` | OpenAI WebRTC setup for the proxy master key |
 
@@ -496,6 +497,33 @@ Each attempt records `input_characters`, the number of Unicode code points in
 it returns them. Set a deployment's optional `cost_per_character` to estimate USD
 as `input_characters` × rate. Mock recording (`X-SLP-Mock-Responses`) isn't
 available on ElevenLabs routes.
+
+#### Speech to text
+
+Send a multipart form with a `speech_to_text` alias in `model`. Text fields must
+come before the `file` part:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $APP_KEY" \
+  -F model=scribe -F language_code=en -F diarize=true -F file=@visit.m4a \
+  "$PROXY_URL/v1/speech-to-text"
+```
+
+The proxy streams the file to ElevenLabs as it arrives. It doesn't buffer the
+upload in memory or on disk, and it caps each request at 1 GiB. Because the upload
+can be sent only once, a failed attempt isn't retried on another deployment.
+`source_url` and the deprecated `cloud_storage_url` are rejected, because they
+make ElevenLabs fetch arbitrary URLs. `webhook`, `webhook_id`,
+`webhook_metadata` and `use_speaker_library` are rejected too, as are
+`model_id` and unknown fields. The query string accepts `enable_logging`.
+
+The JSON transcript is returned unchanged. The proxy reads only
+`audio_duration_secs`, records it as `audio_duration_ms`, and prices it with the
+deployment's optional `audio_cost_per_second`. Transcripts never reach request
+logs or OpenTelemetry content capture, and multipart request bodies are excluded
+from `body_snippet_limit` logging, because models such as `scribe_v2_medical`
+may process PHI. A large upload must finish within
+`general_settings.write_timeout`.
 
 ### Mock responses
 
