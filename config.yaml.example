@@ -96,6 +96,11 @@ model_list:
   #     model: elevenlabs/eleven_v4
   #     api_key: os.environ/ELEVENLABS_API_KEY
   #   # cost_per_character: 0.00003  # Optional USD estimate per input character. Set your own rate.
+  # - model_name: scribe
+  #   litellm_params:
+  #     model: elevenlabs/scribe_v3
+  #     api_key: os.environ/ELEVENLABS_API_KEY
+  #   # audio_cost_per_second: 0.0001  # Optional USD estimate per second of input audio.
 
   # OpenAI-compatible endpoint with custom base URL
   # Use api_base to point at any OpenAI-compatible service (Azure, vLLM, LM Studio, etc.)

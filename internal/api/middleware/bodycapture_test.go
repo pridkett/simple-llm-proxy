@@ -282,3 +282,23 @@ func TestUtf8Truncate(t *testing.T) {
 		})
 	}
 }
+
+// TestBodyCapture_SkipsMultipart keeps uploaded audio out of request logs while
+// leaving the body intact for the handler.
+func TestBodyCapture_SkipsMultipart(t *testing.T) {
+	const bodyContent = "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\n\r\nRIFF\r\n--b--\r\n"
+	var gotSnippet, gotBody string
+	var captured bool
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, captured = r.Context().Value(ContextKeyReqBodySnippet).(string)
+		gotSnippet = ReqBodySnippetFromContext(r.Context())
+		data, _ := io.ReadAll(r.Body)
+		gotBody = string(data)
+	})
+	req := httptest.NewRequest("POST", "/v1/speech-to-text", strings.NewReader(bodyContent))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=b")
+	BodyCapture(func() int { return 500 })(handler).ServeHTTP(httptest.NewRecorder(), req)
+	if captured || gotSnippet != "" || gotBody != bodyContent {
+		t.Fatalf("captured=%v snippet=%q body=%q", captured, gotSnippet, gotBody)
+	}
+}

@@ -122,7 +122,31 @@ func elevenLabsResponseHeaders(op *openapi3.Operation, names ...string) {
 	}
 }
 
+func addElevenLabsTranscriptionPath(paths *openapi3.Paths) {
+	form := openapi3.NewObjectSchema().
+		WithProperty("model", openapi3.NewStringSchema()).
+		WithProperty("file", openapi3.NewStringSchema().WithFormat("binary")).
+		WithRequired([]string{"model", "file"})
+	for _, field := range []string{"language_code", "secondary_language_codes", "numbers_format", "transcript_edit", "tag_audio_events",
+		"num_speakers", "timestamps_granularity", "diarize", "diarization_threshold", "additional_formats", "file_format", "temperature",
+		"seed", "use_multi_channel", "multichannel_output_style", "entity_detection", "no_verbatim", "detect_speaker_roles",
+		"infer_speaker_names", "entity_redaction", "entity_redaction_mode", "keyterms"} {
+		form.WithProperty(field, openapi3.NewStringSchema())
+	}
+	op := mediaOperation("speechToText", "Transcribe audio with ElevenLabs", http.StatusOK, []string{"application/json"})
+	op.Description = "Send model (a speech_to_text alias) and other text fields before the file part, which is streamed to ElevenLabs. " +
+		"source_url, cloud_storage_url, webhook fields and use_speaker_library are rejected. Uploads are limited to 1 GiB."
+	op.RequestBody = &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{Required: true, Content: openapi3.Content{
+		"multipart/form-data": &openapi3.MediaType{Schema: &openapi3.SchemaRef{Value: form}},
+	}}}
+	op.Parameters = elevenLabsQueryParameters("enable_logging")
+	op.Responses.Set("413", errorResponseRef("Upload exceeds size limit"))
+	elevenLabsResponseHeaders(op, "request-id")
+	paths.Set("/v1/speech-to-text", &openapi3.PathItem{Post: op})
+}
+
 func addElevenLabsSpeechPaths(paths *openapi3.Paths) {
+	addElevenLabsTranscriptionPath(paths)
 	for _, route := range []struct {
 		suffix, id, summary string
 		formats             []string
