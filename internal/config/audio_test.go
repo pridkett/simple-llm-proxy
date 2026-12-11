@@ -31,6 +31,8 @@ model_list:
 		{"unknown operation", "audio_cost_per_second: 0.0025", "operation: dubbing", `unknown ElevenLabs operation "dubbing"`},
 		{"empty operation", "audio_cost_per_second: 0.0025", "operation: ''", "operation must be a non-empty string"},
 		{"rate on text to speech", "eleven_text_to_sound_v3", "eleven_v4", "does not apply to the ElevenLabs text_to_speech operation"},
+		{"character rate on sound", "audio_cost_per_second: 0.0025", "cost_per_character: 0.001", "cost_per_character does not apply to the ElevenLabs sound_generation operation"},
+		{"character rate on another provider", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "cost_per_character: 0.001\n    litellm_params:\n      model: openai/", "cost_per_character requires an ElevenLabs model"},
 		{"non-audio provider", "elevenlabs/", "openai/", "requires an ElevenLabs model"},
 		{"operation on non-audio provider", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "operation: music\n    litellm_params:\n      model: openai/", "operation requires an ElevenLabs model"},
 		{"credential in base URL", "api_key:", "api_base: https://user:secret@example.com/v1\n      api_key:", "without credentials"},

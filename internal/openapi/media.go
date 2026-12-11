@@ -91,6 +91,71 @@ func addElevenLabsPaths(paths *openapi3.Paths) {
 		}
 		paths.Set("/v1"+route.path, &openapi3.PathItem{Post: op})
 	}
+	addElevenLabsSpeechPaths(paths)
+}
+
+// elevenLabsVoiceParameter documents the opaque voice_id path token.
+func elevenLabsVoiceParameter() *openapi3.ParameterRef {
+	return &openapi3.ParameterRef{Value: openapi3.NewPathParameter("voice_id").WithSchema(
+		openapi3.NewStringSchema().WithPattern(`^[A-Za-z0-9]{1,64}$`)).WithDescription("ElevenLabs voice ID")}
+}
+
+func elevenLabsQueryParameters(names ...string) openapi3.Parameters {
+	var params openapi3.Parameters
+	for _, name := range names {
+		schema := openapi3.NewStringSchema().WithPattern(`^[a-z0-9_]{1,64}$`)
+		if name == "enable_logging" {
+			schema = openapi3.NewBoolSchema()
+		}
+		params = append(params, &openapi3.ParameterRef{Value: openapi3.NewQueryParameter(name).WithSchema(schema)})
+	}
+	return params
+}
+
+func elevenLabsResponseHeaders(op *openapi3.Operation, names ...string) {
+	ok := op.Responses.Status(http.StatusOK).Value
+	ok.Headers = openapi3.Headers{}
+	for _, name := range append([]string{"X-LLM-Accounting-ID"}, names...) {
+		ok.Headers[name] = &openapi3.HeaderRef{Value: &openapi3.Header{Parameter: openapi3.Parameter{
+			Schema: &openapi3.SchemaRef{Value: openapi3.NewStringSchema()},
+		}}}
+	}
+}
+
+func addElevenLabsSpeechPaths(paths *openapi3.Paths) {
+	for _, route := range []struct {
+		suffix, id, summary string
+		formats             []string
+	}{
+		{"", "textToSpeech", "Convert text to ElevenLabs speech", []string{"audio/mpeg", "application/octet-stream"}},
+		{"/stream", "streamTextToSpeech", "Stream ElevenLabs speech", []string{"audio/mpeg", "application/octet-stream"}},
+		{"/with-timestamps", "textToSpeechWithTimestamps", "Convert text to speech with character timestamps", []string{"application/json"}},
+		{"/stream/with-timestamps", "streamTextToSpeechWithTimestamps", "Stream speech chunks with character timestamps", []string{"application/json"}},
+	} {
+		body := openapi3.NewObjectSchema().
+			WithProperty("model", openapi3.NewStringSchema()).
+			WithProperty("text", openapi3.NewStringSchema()).
+			WithProperty("voice_settings", openapi3.NewObjectSchema()).
+			WithProperty("language_code", openapi3.NewStringSchema()).
+			WithProperty("seed", openapi3.NewIntegerSchema()).
+			WithProperty("previous_text", openapi3.NewStringSchema()).
+			WithProperty("next_text", openapi3.NewStringSchema()).
+			WithProperty("previous_request_ids", openapi3.NewArraySchema().WithItems(openapi3.NewStringSchema())).
+			WithProperty("next_request_ids", openapi3.NewArraySchema().WithItems(openapi3.NewStringSchema())).
+			WithProperty("pronunciation_dictionary_locators", openapi3.NewArraySchema().WithItems(openapi3.NewObjectSchema())).
+			WithProperty("apply_text_normalization", openapi3.NewStringSchema().WithEnum("auto", "on", "off")).
+			WithProperty("apply_language_text_normalization", openapi3.NewBoolSchema()).
+			WithProperty("use_pvc_as_ivc", openapi3.NewBoolSchema()).
+			WithProperty("audio_effects", openapi3.NewObjectSchema()).
+			WithRequired([]string{"model", "text"})
+		op := mediaOperation(route.id, route.summary, http.StatusOK, route.formats)
+		op.Description = "Set model to a configured ElevenLabs text_to_speech alias. The proxy sets model_id from the alias and forwards the response unchanged. Use X-LLM-Accounting-ID to retrieve usage."
+		op.RequestBody = &openapi3.RequestBodyRef{Value: openapi3.NewRequestBody().WithRequired(true).WithJSONSchema(body)}
+		op.Parameters = append(openapi3.Parameters{elevenLabsVoiceParameter()}, elevenLabsQueryParameters("output_format", "enable_logging")...)
+		op.Responses.Set("413", errorResponseRef("Request exceeds size limit"))
+		elevenLabsResponseHeaders(op, "character-cost", "request-id")
+		paths.Set("/v1/text-to-speech/{voice_id}"+route.suffix, &openapi3.PathItem{Post: op})
+	}
 }
 
 func mediaOperation(id, summary string, status int, formats []string) *openapi3.Operation {

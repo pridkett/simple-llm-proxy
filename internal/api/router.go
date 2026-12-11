@@ -119,6 +119,9 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 		}
 		mux.With(traced).Post("/v1"+config.ElevenLabsSoundPath, media.ElevenLabs(config.ElevenLabsSoundPath))
 		mux.With(traced).Post("/v1"+config.ElevenLabsMusicPath, media.ElevenLabs(config.ElevenLabsMusicPath))
+		for _, variant := range handler.TextToSpeechVariants {
+			mux.With(traced).Post("/v1/text-to-speech/{voice_id}"+variant, media.TextToSpeech(variant))
+		}
 		mux.With(traced).Get("/v1/realtime", media.Realtime("/realtime"))
 		mux.With(traced).Get("/v1/realtime/translations", media.Realtime("/realtime/translations"))
 

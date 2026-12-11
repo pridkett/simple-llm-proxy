@@ -282,17 +282,22 @@ func parseModelConfig(item any) (ModelConfig, error) {
 	}
 
 	mc := ModelConfig{}
-	if value, exists := m["audio_cost_per_second"]; exists {
-		var rate float64
-		switch value := value.(type) {
-		case int:
-			rate = float64(value)
-		case float64:
-			rate = value
-		default:
-			return mc, fmt.Errorf("audio_cost_per_second must be a number")
+	for field, target := range map[string]**float64{
+		"audio_cost_per_second": &mc.AudioCostPerSecond,
+		"cost_per_character":    &mc.CostPerCharacter,
+	} {
+		if value, exists := m[field]; exists {
+			var rate float64
+			switch value := value.(type) {
+			case int:
+				rate = float64(value)
+			case float64:
+				rate = value
+			default:
+				return mc, fmt.Errorf("%s must be a number", field)
+			}
+			*target = &rate
 		}
-		mc.AudioCostPerSecond = &rate
 	}
 	if value, exists := m["operation"]; exists {
 		operation, ok := value.(string)

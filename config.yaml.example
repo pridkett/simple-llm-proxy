@@ -95,6 +95,7 @@ model_list:
   #   litellm_params:
   #     model: elevenlabs/eleven_v4
   #     api_key: os.environ/ELEVENLABS_API_KEY
+  #   # cost_per_character: 0.00003  # Optional USD estimate per input character. Set your own rate.
 
   # OpenAI-compatible endpoint with custom base URL
   # Use api_base to point at any OpenAI-compatible service (Azure, vLLM, LM Studio, etc.)

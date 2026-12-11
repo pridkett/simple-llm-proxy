@@ -77,6 +77,9 @@ func (mc ModelConfig) ValidateAudio() error {
 		if mc.AudioCostPerSecond != nil {
 			return fmt.Errorf("audio_cost_per_second requires an ElevenLabs model")
 		}
+		if mc.CostPerCharacter != nil {
+			return fmt.Errorf("cost_per_character requires an ElevenLabs model")
+		}
 		if mc.Operation != "" {
 			return fmt.Errorf("operation requires an ElevenLabs model")
 		}
@@ -106,12 +109,22 @@ func (mc ModelConfig) ValidateAudio() error {
 			return fmt.Errorf("ElevenLabs api_base must be an HTTP(S) URL without credentials, a query, or a fragment")
 		}
 	}
-	if rate := mc.AudioCostPerSecond; rate != nil {
-		if !slices.Contains([]string{ElevenLabsSoundGeneration, ElevenLabsMusic, ElevenLabsSpeechToText, ElevenLabsSpeechToTextLive}, operation) {
-			return fmt.Errorf("audio_cost_per_second does not apply to the ElevenLabs %s operation", operation)
+	for _, rate := range []struct {
+		name       string
+		value      *float64
+		operations []string
+	}{
+		{"audio_cost_per_second", mc.AudioCostPerSecond, []string{ElevenLabsSoundGeneration, ElevenLabsMusic, ElevenLabsSpeechToText, ElevenLabsSpeechToTextLive}},
+		{"cost_per_character", mc.CostPerCharacter, []string{ElevenLabsTextToSpeech}},
+	} {
+		if rate.value == nil {
+			continue
 		}
-		if math.IsNaN(*rate) || math.IsInf(*rate, 0) || *rate < 0 {
-			return fmt.Errorf("audio_cost_per_second must be finite and nonnegative")
+		if !slices.Contains(rate.operations, operation) {
+			return fmt.Errorf("%s does not apply to the ElevenLabs %s operation", rate.name, operation)
+		}
+		if math.IsNaN(*rate.value) || math.IsInf(*rate.value, 0) || *rate.value < 0 {
+			return fmt.Errorf("%s must be finite and nonnegative", rate.name)
 		}
 	}
 	return nil

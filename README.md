@@ -386,6 +386,7 @@ model_list:
 | POST | `/v1/images/generations`, `/v1/images/edits` | OpenAI image generation and editing |
 | POST | `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations` | OpenAI speech, file transcription, and file translation |
 | POST | `/v1/sound-generation`, `/v1/music` | ElevenLabs sound effect and music file generation |
+| POST | `/v1/text-to-speech/{voice_id}` (+ `/stream`, `/with-timestamps`, `/stream/with-timestamps`) | ElevenLabs text to speech |
 | GET | `/v1/realtime`, `/v1/realtime/translations` | OpenAI Realtime WebSocket upgrade |
 | POST | `/v1/realtime/calls`, `/v1/realtime/client_secrets` | OpenAI WebRTC setup for the proxy master key |
 
@@ -423,7 +424,7 @@ recorded when the socket closes. Use `X-LLM-Accounting-ID` to retrieve
 accounting after native media requests. The proxy records cost as unknown
 when neither upstream cost nor applicable local rates are available.
 
-### ElevenLabs sound effects and music
+### ElevenLabs audio
 
 Each ElevenLabs deployment serves one operation: `sound_generation`, `music`,
 `text_to_speech`, `speech_to_text`, `speech_to_text_realtime`, `voice_changer`,
@@ -466,6 +467,35 @@ rate, the dollar cost is unknown and does not count toward a spend cap.
 Configured estimates count toward existing spend caps after completion, so
 use request limits and an upstream credit quota to bound usage independently.
 See [accounting details](docs/accounting.md).
+
+#### Text to speech
+
+Text to speech mirrors ElevenLabs' native API. Put the voice ID in the path and a
+`text_to_speech` alias in `model`:
+
+```sh
+curl --fail-with-body -o line.mp3 \
+  -H "Authorization: Bearer $APP_KEY" -H 'Content-Type: application/json' \
+  "$PROXY_URL/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb?output_format=mp3_44100_128" \
+  -d '{"model":"narrator","text":"The forest went quiet."}'
+```
+
+`/stream` returns audio as it is generated. `/with-timestamps` returns JSON with
+base64 audio and character alignment, and `/stream/with-timestamps` streams those
+JSON chunks. The voice ID must be 1 to 64 letters or digits. The request body
+accepts `text`, `voice_settings`, `language_code`, `seed`, `previous_text`,
+`next_text`, `previous_request_ids`, `next_request_ids`,
+`pronunciation_dictionary_locators`, `apply_text_normalization`,
+`apply_language_text_normalization`, `use_pvc_as_ivc` and `audio_effects`, up to
+512 KiB in total, which covers `eleven_v4`'s 100,000-character limit. Other fields,
+including `model_id`, are rejected. The query string accepts `output_format` and
+`enable_logging`. The deprecated `optimize_streaming_latency` is rejected.
+
+Each attempt records `input_characters`, the number of Unicode code points in
+`text`, together with ElevenLabs' `character-cost` and `request-id` headers when
+it returns them. Set a deployment's optional `cost_per_character` to estimate USD
+as `input_characters` × rate. Mock recording (`X-SLP-Mock-Responses`) isn't
+available on ElevenLabs routes.
 
 ### Mock responses
 

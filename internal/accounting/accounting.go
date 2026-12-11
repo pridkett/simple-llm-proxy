@@ -81,12 +81,18 @@ type Attempt struct {
 	Warnings        []string              `json:"warnings,omitempty"`
 }
 
-// AudioGenerationUsage keeps requested duration separate from upstream billing evidence.
+// AudioGenerationUsage keeps locally measured evidence separate from upstream
+// billing metadata for audio-only operations (ADR 025).
 type AudioGenerationUsage struct {
-	RequestedDurationMS int64   `json:"requested_duration_ms"`
+	Operation           string  `json:"operation,omitempty"`
+	RequestedDurationMS int64   `json:"requested_duration_ms,omitempty"`
+	AudioDurationMS     *int64  `json:"audio_duration_ms,omitempty"`
+	InputCharacters     *int64  `json:"input_characters,omitempty"`
 	CharacterCost       *int64  `json:"character_cost,omitempty"`
 	SongID              string  `json:"song_id,omitempty"`
+	RequestID           string  `json:"request_id,omitempty"`
 	USDPerSecond        *string `json:"estimated_usd_per_second,omitempty"`
+	USDPerCharacter     *string `json:"estimated_usd_per_character,omitempty"`
 }
 
 func ObserveAudioGeneration(ctx context.Context, usage AudioGenerationUsage) {
@@ -530,10 +536,8 @@ func price(a *Attempt) {
 	a.Cost.EstimatedAmount = a.decisionEstimate
 	a.Cost.Amount = nil
 	a.Cost.Source = "unknown"
-	if usage := a.AudioGeneration; usage != nil && usage.USDPerSecond != nil {
-		if rate, ok := new(big.Rat).SetString(*usage.USDPerSecond); ok {
-			seconds := big.NewRat(usage.RequestedDurationMS, 1000)
-			amount := format(rate.Mul(rate, seconds))
+	if usage := a.AudioGeneration; usage != nil {
+		if amount, ok := audioEstimate(usage); ok {
 			a.Cost.EstimatedAmount = &amount
 		}
 	}
@@ -698,4 +702,24 @@ func mergeNative(a *Attempt, data json.RawMessage) {
 		old[key] = value
 	}
 	a.NativeUsage, _ = json.Marshal(old)
+}
+
+// audioEstimate prices measured audio evidence with the deployment's configured
+// rate. Measured input duration takes precedence over a requested duration.
+func audioEstimate(usage *AudioGenerationUsage) (string, bool) {
+	if usage.USDPerSecond != nil {
+		millis := usage.RequestedDurationMS
+		if usage.AudioDurationMS != nil {
+			millis = *usage.AudioDurationMS
+		}
+		if rate, ok := new(big.Rat).SetString(*usage.USDPerSecond); ok && millis > 0 {
+			return format(rate.Mul(rate, big.NewRat(millis, 1000))), true
+		}
+	}
+	if usage.USDPerCharacter != nil && usage.InputCharacters != nil {
+		if rate, ok := new(big.Rat).SetString(*usage.USDPerCharacter); ok {
+			return format(rate.Mul(rate, big.NewRat(*usage.InputCharacters, 1))), true
+		}
+	}
+	return "", false
 }
