@@ -57,11 +57,14 @@ when ElevenLabs returns them, `character_cost` (the `character-cost` header),
 music record `requested_duration_ms`. Text to speech records `input_characters`,
 the Unicode code points of the submitted `text`. Speech to text records
 `audio_duration_ms` from the response's `audio_duration_secs`, and
-`audio_cost_per_second` prices that measured duration. Upstream headers are
-provider metadata, and the proxy does not price them. With
-`audio_cost_per_second` configured, a successful upstream generation records
-`estimated_usd_per_second` and computes a USD estimate from the requested
-duration. With `cost_per_character` configured, text to speech records
+`audio_cost_per_second` prices that measured duration. The realtime sockets
+measure their own input: text characters sent to the text to speech socket, and
+decoded audio bytes sent to the transcription socket, converted to
+`audio_duration_ms` from its `audio_format`. Upstream headers are provider
+metadata, and the proxy does not price them. With `audio_cost_per_second`
+configured, a successful upstream generation records `estimated_usd_per_second`
+and computes a USD estimate from the requested duration. With
+`cost_per_character` configured, text to speech records
 `estimated_usd_per_character` and multiplies it by `input_characters`. The
 estimate follows the deployment's `cost_policy` and contributes to spend when
 selected. Without a selected estimate, USD cost is unknown. Frameworks can use

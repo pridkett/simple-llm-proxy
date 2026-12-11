@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
+
+	"github.com/gorilla/websocket"
 
 	"github.com/pwagstro/simple_llm_proxy/internal/model"
 	"github.com/pwagstro/simple_llm_proxy/internal/provider"
@@ -102,5 +105,44 @@ func expectedContentType(expect provider.AudioResponse, header string) bool {
 		return contentType == "application/json" || contentType == "application/x-ndjson" || contentType == "text/event-stream"
 	default:
 		return strings.HasPrefix(contentType, "audio/") || contentType == "application/octet-stream"
+	}
+}
+
+// ConnectAudio opens a realtime WebSocket (speech to text, or text to speech
+// stream-input). The credential travels only in the upgrade request header.
+func (p *audioProvider) ConnectAudio(ctx context.Context, path string, query url.Values) (*websocket.Conn, error) {
+	if !strings.HasPrefix(path, "/") || strings.Contains(path, "..") || strings.ContainsAny(path, "?#") {
+		return nil, errors.New("invalid ElevenLabs upstream path")
+	}
+	target, err := url.Parse(p.baseURL + path)
+	if err != nil {
+		return nil, errors.New("invalid ElevenLabs upstream URL")
+	}
+	switch target.Scheme {
+	case "http":
+		target.Scheme = "ws"
+	case "https":
+		target.Scheme = "wss"
+	default:
+		return nil, errors.New("unsupported ElevenLabs realtime scheme")
+	}
+	target.RawQuery = query.Encode()
+	header := http.Header{"xi-api-key": {p.apiKey}}
+	conn, resp, err := websocket.DefaultDialer.DialContext(ctx, target.String(), header)
+	if err == nil {
+		return conn, nil
+	}
+	if resp == nil {
+		return nil, errors.New("ElevenLabs realtime connection failed")
+	}
+	resp.Body.Close()
+	switch {
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		return nil, errors.New("unexpected ElevenLabs redirect")
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return nil, errors.New("ElevenLabs rejected the upstream credential or its permissions")
+	default:
+		return nil, provider.NewHTTPError(p.Name(), resp.StatusCode, resp.Header, nil,
+			fmt.Errorf("ElevenLabs realtime upgrade returned HTTP %d", resp.StatusCode))
 	}
 }

@@ -16,6 +16,12 @@ type MediaProvider interface {
 	ConnectRealtime(ctx context.Context, path string, query url.Values, headers http.Header) (*websocket.Conn, error)
 }
 
+// AudioRealtimeProvider opens an audio WebSocket with the deployment credential.
+// Path is below the API base and built by the handler from validated parts.
+type AudioRealtimeProvider interface {
+	ConnectAudio(ctx context.Context, path string, query url.Values) (*websocket.Conn, error)
+}
+
 // AudioResponse is the kind of successful response an audio request expects.
 type AudioResponse int
 

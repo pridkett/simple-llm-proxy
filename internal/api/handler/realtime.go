@@ -22,16 +22,9 @@ const realtimeWriteTimeout = 15 * time.Second
 // Realtime relays a model-scoped WebSocket session using the deployment key.
 func (h Media) Realtime(path string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		if !websocket.IsWebSocketUpgrade(req) {
-			model.WriteError(w, model.ErrBadRequest("WebSocket upgrade required"))
+		if perr := realtimeUpgradeError(req); perr != nil {
+			model.WriteError(w, perr)
 			return
-		}
-		if origin := req.Header.Get("Origin"); origin != "" {
-			parsed, err := url.Parse(origin)
-			if err != nil || !strings.EqualFold(parsed.Host, req.Host) {
-				model.WriteError(w, model.ErrForbidden("WebSocket origin must match the proxy host"))
-				return
-			}
 		}
 		query, err := url.ParseQuery(req.URL.RawQuery)
 		if err != nil || len(query["model"]) != 1 || strings.TrimSpace(query.Get("model")) == "" {
@@ -82,6 +75,23 @@ type realtimeRelayResult struct {
 }
 
 func relayRealtime(ctx context.Context, client, upstream *websocket.Conn, alias, actual string, transcribe bool) error {
+	var usage realtimeUsage
+	return relayWebSocket(ctx, client, upstream, func(data []byte) ([]byte, error) {
+		return realtimeClientEvent(data, alias, actual, transcribe)
+	}, usage.observe, func(ctx context.Context) {
+		if usage.seen {
+			accounting.ObserveUsage(ctx, &usage.tokens)
+		}
+	})
+}
+
+// relayWebSocket relays text messages in both directions until either side
+// closes. clientEvent may rewrite or reject client messages, upstreamEvent
+// observes upstream messages, and upstreamDone runs when the upstream pump ends.
+// Both pumps have finished when it returns.
+func relayWebSocket(ctx context.Context, client, upstream *websocket.Conn, clientEvent func([]byte) ([]byte, error),
+	upstreamEvent func([]byte), upstreamDone func(context.Context),
+) error {
 	ctx, cancel := context.WithTimeout(ctx, 65*time.Minute)
 	defer cancel()
 	for _, conn := range []*websocket.Conn{client, upstream} {
@@ -89,20 +99,15 @@ func relayRealtime(ctx context.Context, client, upstream *websocket.Conn, alias,
 	}
 	done := make(chan realtimeRelayResult, 2)
 	go func() {
-		err := pumpRealtime(upstream, client, func(data []byte) ([]byte, error) {
-			return realtimeClientEvent(data, alias, actual, transcribe)
-		})
+		err := pumpRealtime(upstream, client, clientEvent)
 		done <- realtimeRelayResult{destination: upstream, err: err}
 	}()
 	go func() {
-		var usage realtimeUsage
 		err := pumpRealtime(client, upstream, func(data []byte) ([]byte, error) {
-			usage.observe(data)
+			upstreamEvent(data)
 			return data, nil
 		})
-		if usage.seen {
-			accounting.ObserveUsage(ctx, &usage.tokens)
-		}
+		upstreamDone(ctx)
 		done <- realtimeRelayResult{destination: client, err: err}
 	}()
 

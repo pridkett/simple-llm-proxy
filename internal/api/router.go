@@ -129,6 +129,8 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 			mux.With(traced).Post("/v1/text-to-speech/{voice_id}"+variant, media.TextToSpeech(variant))
 		}
 		mux.With(traced).Get("/v1/realtime", media.Realtime("/realtime"))
+		mux.With(traced).Get("/v1/speech-to-text/realtime", media.SpeechToTextRealtime)
+		mux.With(traced).Get("/v1/text-to-speech/{voice_id}/stream-input", media.TextToSpeechRealtime)
 		mux.With(traced).Get("/v1/realtime/translations", media.Realtime("/realtime/translations"))
 
 		// OpenAI Responses API (ADR 010): sync, streaming, and background create + poll + cancel.
