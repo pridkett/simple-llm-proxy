@@ -389,6 +389,7 @@ model_list:
 | POST | `/v1/text-to-speech/{voice_id}` (+ `/stream`, `/with-timestamps`, `/stream/with-timestamps`) | ElevenLabs text to speech |
 | POST | `/v1/speech-to-text` | ElevenLabs batch transcription (streamed multipart upload) |
 | POST | `/v1/voice-changer/{voice_id}` (+ `/stream`) | ElevenLabs voice changer (streamed multipart upload) |
+| POST | `/v1/text-to-voice/design`, `/v1/text-to-voice` | ElevenLabs voice design previews; saving a voice requires the master key |
 | GET | `/v1/realtime`, `/v1/realtime/translations` | OpenAI Realtime WebSocket upgrade |
 | POST | `/v1/realtime/calls`, `/v1/realtime/client_secrets` | OpenAI WebRTC setup for the proxy master key |
 
@@ -545,6 +546,23 @@ text, and the voice ID has the same rules as text to speech. Accepted fields are
 audio as it is converted. ElevenLabs' response carries no billing basis, so the
 proxy records `character_cost` and `request_id` when they're present and leaves
 the cost unknown. Neither rate field can be set on a voice changer deployment.
+
+#### Voice design
+
+`POST /v1/text-to-voice/design` takes a `voice_design` alias in `model` and a
+`voice_description`. It returns ElevenLabs' JSON with base64 audio previews and a
+`generated_voice_id` for each. Accepted fields are `voice_description`, `text`,
+`auto_generate_text`, `loudness`, `seed`, `guidance_scale`, `stream_previews`,
+`should_enhance`, `remixing_session_id`, `remixing_session_iteration_id`,
+`quality`, `reference_audio_base64` and `prompt_strength`, up to 8 MiB. The
+proxy forwards the previews without parsing them and leaves this route's request
+body out of request logs.
+
+To keep a preview, `POST /v1/text-to-voice` with `model`, `voice_name`,
+`voice_description`, `generated_voice_id` and optional `labels`. Saving a voice
+changes the ElevenLabs account's shared voice library, so this route requires the
+proxy master key and returns 403 for application keys. The saved `voice_id` can
+then be used with text to speech. Voice design costs are recorded as unknown.
 
 #### OpenAI-compatible speech and transcription
 
