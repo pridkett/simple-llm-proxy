@@ -77,6 +77,7 @@ type Stream interface {
 // Deployment represents a specific model deployment.
 type Deployment struct {
 	AudioCostPerSecond *float64
+	Operation          string                 // ElevenLabs operation (ADR 025); "" for other providers
 	CostPolicy         string                 // prefer_upstream (default), estimate_only, require_upstream
 	Decision           *config.DecisionConfig // nil for existing generation deployments
 	ModelName          string                 // User-facing model name

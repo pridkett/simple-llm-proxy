@@ -26,8 +26,13 @@ model_list:
 	for _, tc := range []struct{ name, from, to, message string }{
 		{"negative rate", "0.0025", "-0.01", "finite and nonnegative"},
 		{"unresolved credential", "os.environ/TEST_ELEVENLABS_KEY", "os.environ/UNSET_TEST_ELEVENLABS_KEY", "api_key is required"},
-		{"speech model", "eleven_text_to_sound_v3", "eleven_multilingual_v2", "sound effects or music model"},
+		{"uninferable model", "eleven_text_to_sound_v3", "custom_voice_model", "set operation to one of"},
+		{"realtime agent model", "eleven_text_to_sound_v3", "eleven_realtime_v1_mini", "realtime agent models are not supported"},
+		{"unknown operation", "audio_cost_per_second: 0.0025", "operation: dubbing", `unknown ElevenLabs operation "dubbing"`},
+		{"empty operation", "audio_cost_per_second: 0.0025", "operation: ''", "operation must be a non-empty string"},
+		{"rate on text to speech", "eleven_text_to_sound_v3", "eleven_v4", "does not apply to the ElevenLabs text_to_speech operation"},
 		{"non-audio provider", "elevenlabs/", "openai/", "requires an ElevenLabs model"},
+		{"operation on non-audio provider", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "operation: music\n    litellm_params:\n      model: openai/", "operation requires an ElevenLabs model"},
 		{"credential in base URL", "api_key:", "api_base: https://user:secret@example.com/v1\n      api_key:", "without credentials"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -36,5 +41,70 @@ model_list:
 				t.Fatalf("validation error = %v, want %q", err, tc.message)
 			}
 		})
+	}
+}
+
+// The deployed configuration names only the model, so it must keep loading as-is.
+func TestElevenLabsExistingConfigLoadsUnchanged(t *testing.T) {
+	t.Setenv("TEST_ELEVENLABS_KEY", "server-key")
+	cfg, err := Parse([]byte(`
+model_list:
+  - model_name: elevenlabs/eleven_text_to_sound_v3
+    litellm_params: {model: elevenlabs/eleven_text_to_sound_v3, api_key: os.environ/TEST_ELEVENLABS_KEY}
+  - model_name: elevenlabs/music_v2_5
+    litellm_params: {model: elevenlabs/music_v2_5, api_key: os.environ/TEST_ELEVENLABS_KEY}
+  - model_name: elevenlabs/music_v2
+    litellm_params: {model: elevenlabs/music_v2, api_key: os.environ/TEST_ELEVENLABS_KEY}
+  - model_name: elevenlabs/eleven_v4
+    litellm_params: {model: elevenlabs/eleven_v4, api_key: os.environ/TEST_ELEVENLABS_KEY}
+  - model_name: elevenlabs/scribe_v3
+    litellm_params: {model: elevenlabs/scribe_v3, api_key: os.environ/TEST_ELEVENLABS_KEY}
+  - model_name: next-voice
+    operation: text_to_speech
+    litellm_params: {model: elevenlabs/brand_new_voice_model, api_key: os.environ/TEST_ELEVENLABS_KEY}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{ElevenLabsSoundGeneration, ElevenLabsMusic, ElevenLabsMusic, ElevenLabsTextToSpeech, ElevenLabsSpeechToText, ElevenLabsTextToSpeech}
+	for i, mc := range cfg.ModelList {
+		if got := mc.ElevenLabsOperation(); got != want[i] {
+			t.Errorf("%s operation = %q, want %q", mc.ModelName, got, want[i])
+		}
+	}
+}
+
+func TestInferElevenLabsOperation(t *testing.T) {
+	for model, want := range map[string]string{
+		"eleven_text_to_sound_v3":    ElevenLabsSoundGeneration,
+		"eleven_text_to_sound_v2":    ElevenLabsSoundGeneration,
+		"music_v2_5":                 ElevenLabsMusic,
+		"music_v1":                   ElevenLabsMusic,
+		"eleven_v4":                  ElevenLabsTextToSpeech,
+		"eleven_v4_turbo":            ElevenLabsTextToSpeech,
+		"eleven_v3_conversational":   ElevenLabsTextToSpeech,
+		"eleven_flash_v2_5":          ElevenLabsTextToSpeech,
+		"eleven_multilingual_v2":     ElevenLabsTextToSpeech,
+		"eleven_turbo_v2_5":          ElevenLabsTextToSpeech,
+		"scribe_v3":                  ElevenLabsSpeechToText,
+		"scribe_v2_medical":          ElevenLabsSpeechToText,
+		"scribe_v1":                  ElevenLabsSpeechToText,
+		"scribe_v3_live":             ElevenLabsSpeechToTextLive,
+		"scribe_v2_realtime":         ElevenLabsSpeechToTextLive,
+		"eleven_voice_changer_v2":    ElevenLabsVoiceChanger,
+		"eleven_multilingual_sts_v2": ElevenLabsVoiceChanger,
+		"eleven_english_sts_v2":      ElevenLabsVoiceChanger,
+		"eleven_ttv_v3":              ElevenLabsVoiceDesign,
+		"eleven_multilingual_ttv_v2": ElevenLabsVoiceDesign,
+		"eleven_realtime_v1_mini":    "",
+		"eleven_realtime_v1_max":     "",
+		"eleven_":                    "",
+		"music_":                     "",
+		"scribe_":                    "",
+		"gpt-4o-mini-tts":            "",
+	} {
+		if got := InferElevenLabsOperation(model); got != want {
+			t.Errorf("InferElevenLabsOperation(%q) = %q, want %q", model, got, want)
+		}
 	}
 }

@@ -16,7 +16,26 @@ type MediaProvider interface {
 	ConnectRealtime(ctx context.Context, path string, query url.Values, headers http.Header) (*websocket.Conn, error)
 }
 
-// AudioGenerationProvider is an audio-only provider with a dedicated generation API.
+// AudioResponse is the kind of successful response an audio request expects.
+type AudioResponse int
+
+const (
+	AudioBinary     AudioResponse = iota // audio/* or application/octet-stream
+	AudioJSON                            // application/json
+	AudioJSONStream                      // JSON chunks: application/json, application/x-ndjson or text/event-stream
+)
+
+// AudioRequest is one upstream call to an audio-only API. The handler builds
+// Path (below the API base) from validated parts and allowlists Query.
+type AudioRequest struct {
+	Path        string
+	Query       url.Values
+	ContentType string
+	Body        io.Reader
+	Expect      AudioResponse
+}
+
+// AudioGenerationProvider is an audio-only provider with dedicated, non-chat APIs.
 type AudioGenerationProvider interface {
-	GenerateAudio(ctx context.Context, model, outputFormat string, body io.Reader) (*http.Response, error)
+	GenerateAudio(ctx context.Context, req AudioRequest) (*http.Response, error)
 }

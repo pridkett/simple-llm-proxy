@@ -4,13 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"strings"
 
-	"github.com/pwagstro/simple_llm_proxy/internal/config"
 	"github.com/pwagstro/simple_llm_proxy/internal/model"
 	"github.com/pwagstro/simple_llm_proxy/internal/provider"
 )
@@ -39,7 +36,7 @@ func init() {
 
 func (*audioProvider) Name() string { return "elevenlabs" }
 
-var errAudioOnly = errors.New("ElevenLabs deployment supports audio generation only")
+var errAudioOnly = errors.New("ElevenLabs deployment supports audio operations only")
 
 func (*audioProvider) ChatCompletion(context.Context, *model.ChatCompletionRequest) (*model.ChatCompletionResponse, error) {
 	return nil, errAudioOnly
@@ -52,21 +49,26 @@ func (*audioProvider) Embeddings(context.Context, *model.EmbeddingsRequest) (*mo
 }
 func (*audioProvider) SupportsEmbeddings() bool { return false }
 
-func (p *audioProvider) GenerateAudio(ctx context.Context, model, outputFormat string, body io.Reader) (*http.Response, error) {
-	path := config.ElevenLabsAudioPath(model)
-	if path == "" {
-		return nil, errors.New("unsupported ElevenLabs audio model")
+// GenerateAudio sends one request with the deployment credential. The caller's
+// body should not implement GetBody, so the transport cannot replay the POST.
+func (p *audioProvider) GenerateAudio(ctx context.Context, ar provider.AudioRequest) (*http.Response, error) {
+	if !strings.HasPrefix(ar.Path, "/") || strings.Contains(ar.Path, "..") || strings.ContainsAny(ar.Path, "?#") {
+		return nil, errors.New("invalid ElevenLabs upstream path")
 	}
-	target := p.baseURL + path
-	if outputFormat != "" {
-		target += "?" + url.Values{"output_format": {outputFormat}}.Encode()
+	target := p.baseURL + ar.Path
+	if len(ar.Query) > 0 {
+		target += "?" + ar.Query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, ar.Body)
 	if err != nil {
 		return nil, errors.New("invalid ElevenLabs upstream URL")
 	}
+	contentType := ar.ContentType
+	if contentType == "" {
+		contentType = "application/json"
+	}
 	req.Header.Set("xi-api-key", p.apiKey)
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	resp, err := p.client.Do(req)
 	if err != nil {
 		return nil, errors.New("ElevenLabs request failed")
@@ -81,13 +83,24 @@ func (p *audioProvider) GenerateAudio(ctx context.Context, model, outputFormat s
 			return nil, errors.New("ElevenLabs rejected the upstream credential or its permissions")
 		default:
 			return nil, provider.NewHTTPError(p.Name(), resp.StatusCode, resp.Header, nil,
-				fmt.Errorf("ElevenLabs generation returned HTTP %d", resp.StatusCode))
+				fmt.Errorf("ElevenLabs request returned HTTP %d", resp.StatusCode))
 		}
 	}
-	contentType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if !strings.HasPrefix(contentType, "audio/") && contentType != "application/octet-stream" {
+	if !expectedContentType(ar.Expect, resp.Header.Get("Content-Type")) {
 		resp.Body.Close()
-		return nil, errors.New("ElevenLabs returned an unexpected audio content type")
+		return nil, errors.New("ElevenLabs returned an unexpected content type")
 	}
 	return resp, nil
+}
+
+func expectedContentType(expect provider.AudioResponse, header string) bool {
+	contentType, _, _ := mime.ParseMediaType(header)
+	switch expect {
+	case provider.AudioJSON:
+		return contentType == "application/json"
+	case provider.AudioJSONStream:
+		return contentType == "application/json" || contentType == "application/x-ndjson" || contentType == "text/event-stream"
+	default:
+		return strings.HasPrefix(contentType, "audio/") || contentType == "application/octet-stream"
+	}
 }
