@@ -23,6 +23,12 @@ func addMediaPaths(paths *openapi3.Paths) {
 	} {
 		op := mediaOperation(route.id, route.summary, route.status, route.responses)
 		op.Description = "Uses the native OpenAI request and response formats. Set the model to a configured OpenAI alias."
+		switch route.id {
+		case "createSpeech":
+			op.Description += " An ElevenLabs text_to_speech alias is also accepted: voice is an ElevenLabs voice ID, response_format is mp3, opus or pcm, speed is 0.7-1.2, and instructions and stream_format are rejected."
+		case "transcribeAudio":
+			op.Description += " An ElevenLabs speech_to_text alias is also accepted with file, language, temperature and response_format json or text. Other fields are rejected."
+		}
 		body := openapi3.NewObjectSchema().WithProperty("model", openapi3.NewStringSchema()).WithRequired([]string{"model"})
 		if route.id == "createRealtimeCall" || route.id == "createRealtimeClientSecret" {
 			op.Description = "Requires the proxy master key and a configured OpenAI alias in session.model."

@@ -56,6 +56,10 @@ func (h Media) HTTP(path string) http.HandlerFunc {
 		if input.cleanup != nil {
 			defer input.cleanup()
 		}
+		if _, elevenLabs := h.Router.ElevenLabsOperation(input.model); elevenLabs && (path == "/audio/speech" || path == "/audio/transcriptions") {
+			h.openAIToElevenLabs(w, req, path, input)
+			return
+		}
 
 		var response *http.Response
 		h.route(w, req, input.model, input.sessionID, openAIMediaRoute(realtime), func(ctx context.Context, d *provider.Deployment) error {
