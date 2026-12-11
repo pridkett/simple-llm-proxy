@@ -151,8 +151,34 @@ func addElevenLabsTranscriptionPath(paths *openapi3.Paths) {
 	paths.Set("/v1/speech-to-text", &openapi3.PathItem{Post: op})
 }
 
+func addElevenLabsVoiceChangerPaths(paths *openapi3.Paths) {
+	for _, route := range []struct{ suffix, id, summary string }{
+		{"", "changeVoice", "Change the voice in a recording with ElevenLabs"},
+		{"/stream", "streamChangedVoice", "Stream a recording in another ElevenLabs voice"},
+	} {
+		form := openapi3.NewObjectSchema().
+			WithProperty("model", openapi3.NewStringSchema()).
+			WithProperty("audio", openapi3.NewStringSchema().WithFormat("binary")).
+			WithRequired([]string{"model", "audio"})
+		for _, field := range []string{"voice_settings", "seed", "remove_background_noise", "file_format", "voice_changer_mode",
+			"pitch_shift_semitones", "accent_strength", "melody_strength", "cadence_strength", "target_accent"} {
+			form.WithProperty(field, openapi3.NewStringSchema())
+		}
+		op := mediaOperation(route.id, route.summary, http.StatusOK, []string{"audio/mpeg", "application/octet-stream"})
+		op.Description = "Send model (a voice_changer alias) and other text fields before the audio part, which is streamed to ElevenLabs. Uploads are limited to 1 GiB. Cost is recorded as unknown."
+		op.RequestBody = &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{Required: true, Content: openapi3.Content{
+			"multipart/form-data": &openapi3.MediaType{Schema: &openapi3.SchemaRef{Value: form}},
+		}}}
+		op.Parameters = append(openapi3.Parameters{elevenLabsVoiceParameter()}, elevenLabsQueryParameters("output_format", "enable_logging")...)
+		op.Responses.Set("413", errorResponseRef("Upload exceeds size limit"))
+		elevenLabsResponseHeaders(op, "request-id")
+		paths.Set("/v1/voice-changer/{voice_id}"+route.suffix, &openapi3.PathItem{Post: op})
+	}
+}
+
 func addElevenLabsSpeechPaths(paths *openapi3.Paths) {
 	addElevenLabsTranscriptionPath(paths)
+	addElevenLabsVoiceChangerPaths(paths)
 	for _, route := range []struct {
 		suffix, id, summary string
 		formats             []string
