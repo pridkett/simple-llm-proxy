@@ -11,7 +11,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/pwagstro/simple_llm_proxy/internal/accounting"
@@ -26,15 +25,7 @@ func (h Media) ElevenLabs(path string) http.HandlerFunc {
 	if path == config.ElevenLabsSoundPath {
 		metadataHeader, operation = "character-cost", config.ElevenLabsSoundGeneration
 	}
-	route := mediaRoute{
-		providerName:        "elevenlabs",
-		operation:           operation,
-		stopOnUpstreamError: true,
-		eligible: func(d *provider.Deployment) bool {
-			_, supported := d.Provider.(provider.AudioGenerationProvider)
-			return supported && d.Operation == operation
-		},
-	}
+	route := elevenLabsRoute(operation, false)
 	return func(w http.ResponseWriter, req *http.Request) {
 		if header := req.Header.Get("Content-Type"); header != "" {
 			if contentType, _, err := mime.ParseMediaType(header); err != nil || contentType != "application/json" {
@@ -87,19 +78,13 @@ func (h Media) ElevenLabs(path string) http.HandlerFunc {
 			response, err = audio.GenerateAudio(ctx, provider.AudioRequest{
 				Path: path, Query: query, Body: io.NopCloser(bytes.NewReader(body)),
 			})
-			usage := accounting.AudioGenerationUsage{RequestedDurationMS: duration}
+			usage := elevenLabsUsage(operation, response)
+			usage.RequestedDurationMS = duration
 			if err == nil {
-				if path == config.ElevenLabsSoundPath {
-					if cost, err := strconv.ParseInt(response.Header.Get("character-cost"), 10, 64); err == nil && cost >= 0 {
-						usage.CharacterCost = &cost
-					}
-				} else {
+				if path == config.ElevenLabsMusicPath {
 					usage.SongID = response.Header.Get("song-id")
 				}
-				if rate := d.AudioCostPerSecond; rate != nil {
-					value := strconv.FormatFloat(*rate, 'f', -1, 64)
-					usage.USDPerSecond = &value
-				}
+				usage.USDPerSecond = formatRate(d.AudioCostPerSecond)
 			}
 			accounting.ObserveAudioGeneration(ctx, usage)
 			return err

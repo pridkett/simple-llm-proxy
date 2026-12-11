@@ -78,6 +78,7 @@ type LogSettings struct {
 // ModelConfig represents a model deployment configuration.
 type ModelConfig struct {
 	AudioCostPerSecond *float64        `yaml:"audio_cost_per_second,omitempty"`
+	CostPerCharacter   *float64        `yaml:"cost_per_character,omitempty"`
 	Operation          string          `yaml:"operation,omitempty"` // ElevenLabs only; inferred when empty (ADR 025)
 	CostPolicy         string          `yaml:"cost_policy,omitempty"`
 	Decision           *DecisionConfig `yaml:"decision,omitempty"`
