@@ -16,6 +16,9 @@ type mediaBody struct {
 	sessionID string
 	open      func(model string) (io.ReadCloser, string, error)
 	cleanup   func()
+	// The parsed request, for translation to another provider's API.
+	fields map[string]json.RawMessage
+	form   *multipart.Form
 }
 
 // readMediaBody resolves the model before routing, with files spooled to disk by
@@ -47,7 +50,7 @@ func readMediaBody(w http.ResponseWriter, req *http.Request, path string) (media
 		if err != nil {
 			return mediaBody{}, err
 		}
-		return mediaBody{model: alias, sessionID: sessionID, open: func(actual string) (io.ReadCloser, string, error) {
+		return mediaBody{model: alias, sessionID: sessionID, fields: fields, open: func(actual string) (io.ReadCloser, string, error) {
 			modelFields["model"], _ = json.Marshal(actual)
 			if nested {
 				fields["session"], _ = json.Marshal(modelFields)
@@ -94,7 +97,7 @@ func readMediaBody(w http.ResponseWriter, req *http.Request, path string) (media
 		}
 	}
 	return mediaBody{
-		model: alias, sessionID: req.Header.Get("X-Session-ID"), cleanup: cleanup,
+		model: alias, sessionID: req.Header.Get("X-Session-ID"), cleanup: cleanup, form: form,
 		open: func(actual string) (io.ReadCloser, string, error) {
 			value := actual
 			if nested {

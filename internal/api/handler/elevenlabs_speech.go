@@ -169,16 +169,15 @@ func deliverElevenLabs(ctx context.Context, w http.ResponseWriter, response *htt
 	return response.StatusCode, true, err
 }
 
+// speechCall is one validated text to speech request.
+type speechCall struct {
+	alias, sessionID, voice, variant string
+	query                            url.Values
+	fields                           map[string]json.RawMessage
+}
+
 // TextToSpeech proxies POST /v1/text-to-speech/{voice_id}{variant}.
 func (h Media) TextToSpeech(variant string) http.HandlerFunc {
-	expect := provider.AudioBinary
-	switch variant {
-	case "/with-timestamps":
-		expect = provider.AudioJSON
-	case "/stream/with-timestamps":
-		expect = provider.AudioJSONStream
-	}
-	route := elevenLabsRoute(config.ElevenLabsTextToSpeech, strings.HasPrefix(variant, "/stream"))
 	return func(w http.ResponseWriter, req *http.Request) {
 		voice, err := elevenLabsVoice(req)
 		if err != nil {
@@ -199,33 +198,45 @@ func (h Media) TextToSpeech(variant string) http.HandlerFunc {
 			model.WriteError(w, model.ErrBadRequest(err.Error()))
 			return
 		}
-		var text string
-		if json.Unmarshal(fields["text"], &text) != nil || strings.TrimSpace(text) == "" {
-			model.WriteError(w, model.ErrBadRequest("text is required"))
-			return
-		}
-		characters := int64(utf8.RuneCountInString(text))
-
-		var response *http.Response
-		h.route(w, req, alias, sessionID, route, func(ctx context.Context, d *provider.Deployment) error {
-			fields["model_id"], _ = json.Marshal(d.ActualModel)
-			body, err := json.Marshal(fields)
-			if err != nil {
-				return err
-			}
-			// A reader without GetBody prevents transport replay of this POST.
-			response, err = d.Provider.(provider.AudioGenerationProvider).GenerateAudio(ctx, provider.AudioRequest{
-				Path: "/text-to-speech/" + voice + variant, Query: query, Body: io.NopCloser(bytes.NewReader(body)), Expect: expect,
-			})
-			usage := elevenLabsUsage(config.ElevenLabsTextToSpeech, response)
-			usage.InputCharacters = &characters
-			if err == nil {
-				usage.USDPerCharacter = formatRate(d.CostPerCharacter)
-			}
-			accounting.ObserveAudioGeneration(ctx, usage)
-			return err
-		}, func(ctx context.Context, _ string) (int, bool, error) {
-			return deliverElevenLabs(ctx, w, response, "character-cost", "request-id")
-		})
+		h.speak(w, req, speechCall{alias: alias, sessionID: sessionID, voice: voice, variant: variant, query: query, fields: fields})
 	}
+}
+
+// speak sends a validated text to speech call to a text_to_speech deployment.
+func (h Media) speak(w http.ResponseWriter, req *http.Request, call speechCall) {
+	var text string
+	if json.Unmarshal(call.fields["text"], &text) != nil || strings.TrimSpace(text) == "" {
+		model.WriteError(w, model.ErrBadRequest("text is required"))
+		return
+	}
+	characters := int64(utf8.RuneCountInString(text))
+	expect := provider.AudioBinary
+	switch call.variant {
+	case "/with-timestamps":
+		expect = provider.AudioJSON
+	case "/stream/with-timestamps":
+		expect = provider.AudioJSONStream
+	}
+	route := elevenLabsRoute(config.ElevenLabsTextToSpeech, strings.HasPrefix(call.variant, "/stream"))
+	var response *http.Response
+	h.route(w, req, call.alias, call.sessionID, route, func(ctx context.Context, d *provider.Deployment) error {
+		call.fields["model_id"], _ = json.Marshal(d.ActualModel)
+		body, err := json.Marshal(call.fields)
+		if err != nil {
+			return err
+		}
+		// A reader without GetBody prevents transport replay of this POST.
+		response, err = d.Provider.(provider.AudioGenerationProvider).GenerateAudio(ctx, provider.AudioRequest{
+			Path: "/text-to-speech/" + call.voice + call.variant, Query: call.query, Body: io.NopCloser(bytes.NewReader(body)), Expect: expect,
+		})
+		usage := elevenLabsUsage(config.ElevenLabsTextToSpeech, response)
+		usage.InputCharacters = &characters
+		if err == nil {
+			usage.USDPerCharacter = formatRate(d.CostPerCharacter)
+		}
+		accounting.ObserveAudioGeneration(ctx, usage)
+		return err
+	}, func(ctx context.Context, _ string) (int, bool, error) {
+		return deliverElevenLabs(ctx, w, response, "character-cost", "request-id")
+	})
 }

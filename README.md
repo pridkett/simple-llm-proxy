@@ -525,6 +525,26 @@ from `body_snippet_limit` logging, because models such as `scribe_v2_medical`
 may process PHI. A large upload must finish within
 `general_settings.write_timeout`.
 
+#### OpenAI-compatible speech and transcription
+
+OpenAI SDK clients can use ElevenLabs aliases on `/v1/audio/speech` and
+`/v1/audio/transcriptions`. The proxy translates requests where the mapping is
+exact and rejects the rest with 400:
+
+| OpenAI field | ElevenLabs equivalent | Not supported |
+|---|---|---|
+| speech `input` | `text` | `instructions`, `stream_format` |
+| speech `voice` | path voice ID, which must be an ElevenLabs voice ID such as `JBFqnCBsd6RMkjVDRZzb` | OpenAI voice names |
+| speech `response_format` `mp3`, `opus`, `pcm` | `mp3_44100_128`, `opus_48000_128`, `pcm_24000` | `wav`, `aac`, `flac` |
+| speech `speed` 0.7 to 1.2 | `voice_settings.speed` | speeds outside 0.7 to 1.2 |
+| transcription `file`, `language`, `temperature` | `file`, `language_code`, `temperature` | `prompt`, `stream`, `timestamp_granularities[]`, `include[]`, `chunking_strategy` |
+| transcription `response_format` `json`, `text` | `{"text": ...}` or plain text | `verbose_json`, `srt`, `vtt`, `diarized_json` |
+
+Translated transcription keeps the OpenAI route's 32 MiB upload limit. Use the
+native `/v1/speech-to-text` for larger files, word timestamps or diarization.
+`/v1/audio/translations` stays OpenAI-only. Accounting and pricing are the same
+as on the native routes.
+
 ### Mock responses
 
 Send `X-SLP-Mock-Responses: true` with an application key to record the first

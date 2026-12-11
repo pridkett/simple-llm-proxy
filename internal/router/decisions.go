@@ -44,3 +44,16 @@ func (r *Router) DecisionDeployments(name string) ([]*provider.Deployment, bool)
 	}
 	return out, true
 }
+
+// ElevenLabsOperation reports the operation served by an alias's ElevenLabs
+// deployments. An alias cannot mix ElevenLabs with other providers.
+func (r *Router) ElevenLabsOperation(name string) (string, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, d := range r.deployments[name] {
+		if d.ProviderName == "elevenlabs" {
+			return d.Operation, true
+		}
+	}
+	return "", false
+}
