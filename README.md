@@ -391,6 +391,7 @@ model_list:
 | POST | `/v1/voice-changer/{voice_id}` (+ `/stream`) | ElevenLabs voice changer (streamed multipart upload) |
 | POST | `/v1/text-to-voice/design`, `/v1/text-to-voice` | ElevenLabs voice design previews; saving a voice requires the master key |
 | GET | `/v1/realtime`, `/v1/realtime/translations` | OpenAI Realtime WebSocket upgrade |
+| GET | `/v1/speech-to-text/realtime`, `/v1/text-to-speech/{voice_id}/stream-input` | ElevenLabs realtime transcription and text-input speech WebSockets |
 | POST | `/v1/realtime/calls`, `/v1/realtime/client_secrets` | OpenAI WebRTC setup for the proxy master key |
 
 ### Authentication
@@ -563,6 +564,30 @@ To keep a preview, `POST /v1/text-to-voice` with `model`, `voice_name`,
 changes the ElevenLabs account's shared voice library, so this route requires the
 proxy master key and returns 403 for application keys. The saved `voice_id` can
 then be used with text to speech. Voice design costs are recorded as unknown.
+
+#### Realtime WebSockets
+
+Open `/v1/speech-to-text/realtime?model=<alias>` with a `speech_to_text_realtime`
+alias such as `elevenlabs/scribe_v3_live`, or
+`/v1/text-to-speech/{voice_id}/stream-input?model=<alias>` with a
+`text_to_speech` alias. Authenticate the upgrade with the proxy bearer key, then
+exchange ElevenLabs' native messages. The proxy adds `model_id` and the
+credential header, and forwards only ElevenLabs' documented session parameters
+(for example `audio_format`, `commit_strategy`, `output_format`,
+`inactivity_timeout`). It rejects `token`, `single_use_token`, `authorization`
+and `model_id`. A message containing `xi_api_key`, `authorization` or a token
+closes the session with a policy violation before it reaches ElevenLabs.
+
+These sockets follow the OpenAI Realtime rules: the key and pool must not have a
+spend cap, and a session lasts at most 65 minutes. ElevenLabs reports no usage
+on either socket, so the proxy measures it. Text input counts the code points of
+each `text` message, excluding the leading and trailing whitespace the protocol
+requires, and `cost_per_character` prices it. Transcription converts decoded
+`audio_base_64` bytes into `audio_duration_ms` using `audio_format` and
+`num_channels`, and `audio_cost_per_second` prices it. Unrecognized audio
+formats leave the duration unknown. ElevenLabs realtime agent models
+(`eleven_realtime_*`) aren't supported; see
+[ADR 025](adr/025-elevenlabs-api-surface.md).
 
 #### OpenAI-compatible speech and transcription
 

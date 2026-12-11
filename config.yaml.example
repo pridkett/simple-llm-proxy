@@ -105,6 +105,10 @@ model_list:
   #   litellm_params:
   #     model: elevenlabs/eleven_ttv_v3
   #     api_key: os.environ/ELEVENLABS_API_KEY
+  # - model_name: live-scribe         # /v1/speech-to-text/realtime
+  #   litellm_params:
+  #     model: elevenlabs/scribe_v3_live
+  #     api_key: os.environ/ELEVENLABS_API_KEY
   # - model_name: changer             # voice changer: cost is recorded as unknown
   #   litellm_params:
   #     model: elevenlabs/eleven_voice_changer_v2

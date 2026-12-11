@@ -61,6 +61,8 @@ func TestSpec_HasExpectedPaths(t *testing.T) {
 		"/v1/voice-changer/{voice_id}",
 		"/v1/text-to-voice/design",
 		"/v1/text-to-voice",
+		"/v1/speech-to-text/realtime",
+		"/v1/text-to-speech/{voice_id}/stream-input",
 		"/v1/voice-changer/{voice_id}/stream",
 		"/v1/text-to-speech/{voice_id}/stream",
 		"/v1/text-to-speech/{voice_id}/with-timestamps",

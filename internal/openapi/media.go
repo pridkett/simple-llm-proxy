@@ -216,8 +216,29 @@ func addElevenLabsVoiceDesignPaths(paths *openapi3.Paths) {
 	paths.Set("/v1/text-to-voice", &openapi3.PathItem{Post: op})
 }
 
+func addElevenLabsRealtimePaths(paths *openapi3.Paths) {
+	for _, route := range []struct {
+		path, id, summary, alias string
+		voice                    bool
+	}{
+		{"/v1/speech-to-text/realtime", "connectElevenLabsTranscription", "Connect to ElevenLabs realtime speech to text", "speech_to_text_realtime", false},
+		{"/v1/text-to-speech/{voice_id}/stream-input", "connectElevenLabsSpeechInput", "Stream text into ElevenLabs speech over a WebSocket", "text_to_speech", true},
+	} {
+		op := mediaOperation(route.id, route.summary, http.StatusSwitchingProtocols, nil)
+		op.Description = "Requires an authenticated WebSocket upgrade, and a key and pool without spend caps. Exchange native ElevenLabs messages; " +
+			"messages carrying xi_api_key, authorization or token fields close the session. Allowlisted ElevenLabs query parameters are forwarded."
+		op.Parameters = openapi3.Parameters{&openapi3.ParameterRef{Value: openapi3.NewQueryParameter("model").WithRequired(true).
+			WithSchema(openapi3.NewStringSchema()).WithDescription("Configured ElevenLabs " + route.alias + " alias")}}
+		if route.voice {
+			op.Parameters = append(openapi3.Parameters{elevenLabsVoiceParameter()}, op.Parameters...)
+		}
+		paths.Set(route.path, &openapi3.PathItem{Get: op})
+	}
+}
+
 func addElevenLabsSpeechPaths(paths *openapi3.Paths) {
 	addElevenLabsTranscriptionPath(paths)
+	addElevenLabsRealtimePaths(paths)
 	addElevenLabsVoiceDesignPaths(paths)
 	addElevenLabsVoiceChangerPaths(paths)
 	for _, route := range []struct {
