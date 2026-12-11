@@ -388,6 +388,7 @@ model_list:
 | POST | `/v1/sound-generation`, `/v1/music` | ElevenLabs sound effect and music file generation |
 | POST | `/v1/text-to-speech/{voice_id}` (+ `/stream`, `/with-timestamps`, `/stream/with-timestamps`) | ElevenLabs text to speech |
 | POST | `/v1/speech-to-text` | ElevenLabs batch transcription (streamed multipart upload) |
+| POST | `/v1/voice-changer/{voice_id}` (+ `/stream`) | ElevenLabs voice changer (streamed multipart upload) |
 | GET | `/v1/realtime`, `/v1/realtime/translations` | OpenAI Realtime WebSocket upgrade |
 | POST | `/v1/realtime/calls`, `/v1/realtime/client_secrets` | OpenAI WebRTC setup for the proxy master key |
 
@@ -524,6 +525,26 @@ logs or OpenTelemetry content capture, and multipart request bodies are excluded
 from `body_snippet_limit` logging, because models such as `scribe_v2_medical`
 may process PHI. A large upload must finish within
 `general_settings.write_timeout`.
+
+#### Voice changer
+
+Send a `voice_changer` alias in `model` and the recording in the `audio` part,
+after the text fields:
+
+```sh
+curl --fail-with-body -o changed.mp3 -H "Authorization: Bearer $APP_KEY" \
+  -F model=changer -F voice_changer_mode=speech -F audio=@take.wav \
+  "$PROXY_URL/v1/voice-changer/JBFqnCBsd6RMkjVDRZzb?output_format=mp3_44100_128"
+```
+
+The upload has the same streaming, size and single-attempt rules as speech to
+text, and the voice ID has the same rules as text to speech. Accepted fields are
+`voice_settings` (a JSON string), `seed`, `remove_background_noise`,
+`file_format`, `voice_changer_mode`, `pitch_shift_semitones`, `accent_strength`,
+`melody_strength`, `cadence_strength` and `target_accent`. `/stream` returns
+audio as it is converted. ElevenLabs' response carries no billing basis, so the
+proxy records `character_cost` and `request_id` when they're present and leaves
+the cost unknown. Neither rate field can be set on a voice changer deployment.
 
 #### OpenAI-compatible speech and transcription
 
