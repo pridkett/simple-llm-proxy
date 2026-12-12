@@ -258,3 +258,55 @@ func requestMedia(t *testing.T, f *migrationFixture, path, input, contentType, k
 	}
 	return resp, body
 }
+
+func TestOpenAISpeechMetering(t *testing.T) {
+	f := newConfiguredMigrationFixture(t, nil, func(cfg *config.Config) {
+		rate := 0.000015
+		for i := range cfg.ModelList {
+			if cfg.ModelList[i].ModelName == "openai" {
+				cfg.ModelList[i].CostPerCharacter = &rate
+			}
+		}
+	}, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["voice"] == "broken" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":{"message":"invalid voice"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		fmt.Fprint(w, "mp3-bytes")
+	})
+	for _, tc := range []struct {
+		name, alias, voice string
+		status             int
+		cost               string
+	}{
+		{"priced", "openai", "coral", 200, "0.000105"},
+		{"no rate", "unknown", "coral", 200, ""},
+		{"upstream error", "openai", "broken", 400, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, _ := requestMedia(t, f, "/v1/audio/speech", `{"model":"`+tc.alias+`","input":"héllo 👋","voice":"`+tc.voice+`"}`, "application/json", "master-only")
+			if resp.StatusCode != tc.status {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			record := getAccounting(t, f, resp.Header.Get("X-LLM-Accounting-ID"), "master-only")
+			usage := record.Attempts[0].AudioGeneration
+			if tc.status != 200 {
+				if usage != nil || record.Cost.Amount != nil {
+					t.Fatalf("failed attempt recorded evidence: %+v / %+v", usage, record.Cost)
+				}
+				return
+			}
+			if usage == nil || usage.Operation != "speech" || usage.InputCharacters == nil || *usage.InputCharacters != 7 {
+				t.Fatalf("speech evidence: %+v", usage)
+			}
+			if got := record.Cost.Amount; (tc.cost == "") != (got == nil) || got != nil && *got != tc.cost {
+				t.Fatalf("cost = %+v, want %q", record.Cost, tc.cost)
+			}
+		})
+	}
+}
