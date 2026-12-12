@@ -77,17 +77,27 @@ func (mc ModelConfig) ValidateAudio() error {
 		if mc.Operation != "" {
 			return fmt.Errorf("operation requires an ElevenLabs model")
 		}
-		if mc.AudioCostPerSecond != nil {
-			return fmt.Errorf("audio_cost_per_second requires an ElevenLabs model")
+		// OpenAI speech is priced per input character and transcription per
+		// second of audio (ADR 026). An OpenAI model is one or the other.
+		rates := []struct {
+			name  string
+			value *float64
+		}{{"audio_cost_per_second", mc.AudioCostPerSecond}, {"cost_per_character", mc.CostPerCharacter}}
+		for _, rate := range rates {
+			if rate.value == nil {
+				continue
+			}
+			if parsed.Provider != "openai" {
+				return fmt.Errorf("%s requires an ElevenLabs or OpenAI model", rate.name)
+			}
+			if err := validAudioRate(rate.name, *rate.value); err != nil {
+				return err
+			}
 		}
-		if mc.CostPerCharacter == nil {
-			return nil
+		if mc.AudioCostPerSecond != nil && mc.CostPerCharacter != nil {
+			return fmt.Errorf("an OpenAI deployment sets either audio_cost_per_second or cost_per_character, not both")
 		}
-		// OpenAI speech is priced per input character (ADR 026).
-		if parsed.Provider != "openai" {
-			return fmt.Errorf("cost_per_character requires an ElevenLabs or OpenAI model")
-		}
-		return validAudioRate("cost_per_character", *mc.CostPerCharacter)
+		return nil
 	}
 	if mc.Operation != "" && !slices.Contains(ElevenLabsOperations, mc.Operation) {
 		return fmt.Errorf("unknown ElevenLabs operation %q; use one of %s", mc.Operation, strings.Join(ElevenLabsOperations, ", "))

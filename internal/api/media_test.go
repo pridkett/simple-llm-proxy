@@ -310,3 +310,52 @@ func TestOpenAISpeechMetering(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAITranscriptionMetering(t *testing.T) {
+	var output, outputType string
+	f := newConfiguredMigrationFixture(t, nil, func(cfg *config.Config) {
+		rate := 0.0001
+		for i := range cfg.ModelList {
+			if cfg.ModelList[i].ModelName == "openai" {
+				cfg.ModelList[i].AudioCostPerSecond = &rate
+			}
+		}
+	}, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", outputType)
+		fmt.Fprint(w, output)
+	})
+	for _, tc := range []struct {
+		name, path, alias, output, outputType, operation string
+		millis                                           int64
+		cost                                             string
+	}{
+		{"duration usage", "/v1/audio/transcriptions", "openai", `{"text":"hi","usage":{"type":"duration","seconds":9.5}}`, "application/json", "transcription", 9500, "0.00095"},
+		{"verbose translation", "/v1/audio/translations", "openai", `{"task":"translate","duration":2,"text":"hi"}`, "application/json", "translation", 2000, "0.0002"},
+		{"text has no duration", "/v1/audio/transcriptions", "openai", "hi", "text/plain", "transcription", 0, ""},
+		{"token usage has no duration", "/v1/audio/transcriptions", "openai", `{"text":"hi","usage":{"type":"tokens","input_tokens":5,"output_tokens":2,"total_tokens":7}}`, "application/json", "transcription", 0, ""},
+		{"no rate", "/v1/audio/transcriptions", "unknown", `{"text":"hi","usage":{"type":"duration","seconds":3}}`, "application/json", "transcription", 3000, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output, outputType = tc.output, tc.outputType
+			body, contentType := mediaMultipart(t, tc.path, tc.alias, "")
+			resp, data := requestMedia(t, f, tc.path, body, contentType, "master-only")
+			if resp.StatusCode != 200 || string(data) != tc.output {
+				t.Fatalf("response %d %q", resp.StatusCode, data)
+			}
+			record := getAccounting(t, f, resp.Header.Get("X-LLM-Accounting-ID"), "master-only")
+			usage := record.Attempts[0].AudioGeneration
+			if usage == nil || usage.Operation != tc.operation {
+				t.Fatalf("evidence: %+v", usage)
+			}
+			if (tc.millis == 0) != (usage.AudioDurationMS == nil) || usage.AudioDurationMS != nil && *usage.AudioDurationMS != tc.millis {
+				t.Fatalf("duration = %v, want %d", usage.AudioDurationMS, tc.millis)
+			}
+			if got := record.Cost.Amount; (tc.cost == "") != (got == nil) || got != nil && *got != tc.cost {
+				t.Fatalf("cost = %+v, want %q", record.Cost, tc.cost)
+			}
+			if trailer := resp.Trailer.Get(accounting.ResponseCostHeader); tc.cost != "" && trailer != tc.cost {
+				t.Errorf("cost trailer = %q, want %q", trailer, tc.cost)
+			}
+		})
+	}
+}
