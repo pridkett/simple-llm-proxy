@@ -176,6 +176,55 @@ func addElevenLabsVoiceChangerPaths(paths *openapi3.Paths) {
 	}
 }
 
+func addElevenLabsVoicesPath(paths *openapi3.Paths) {
+	text := openapi3.NewStringSchema
+	list := func() *openapi3.Schema { return openapi3.NewArraySchema().WithItems(text()) }
+	voice := openapi3.NewObjectSchema().
+		WithProperty("voice_id", text()).
+		WithProperty("name", text()).
+		WithProperty("category", text()).
+		WithProperty("description", text()).
+		WithProperty("labels", openapi3.NewObjectSchema().WithAdditionalProperties(text())).
+		WithProperty("preview_url", text()).
+		WithProperty("verified_languages", openapi3.NewArraySchema().WithItems(openapi3.NewObjectSchema().
+			WithProperty("language", text()).WithProperty("model_id", text()).
+			WithProperty("accent", text()).WithProperty("locale", text()))).
+		WithRequired([]string{"voice_id", "name"})
+	page := openapi3.NewObjectSchema().
+		WithProperty("voices", openapi3.NewArraySchema().WithItems(voice)).
+		WithProperty("has_more", openapi3.NewBoolSchema()).
+		WithProperty("next_page_token", text().WithNullable()).
+		WithProperty("total_count", openapi3.NewIntegerSchema()).
+		WithRequired([]string{"voices", "has_more", "next_page_token"})
+	op := mediaOperation("listVoices", "List ElevenLabs voices", http.StatusOK, []string{"application/json"})
+	op.Description = "Searches the voices of the ElevenLabs account behind a text_to_speech or voice_changer alias. " +
+		"Takes ElevenLabs' own search parameters and returns the fields needed to choose a voice. No usage is recorded."
+	op.Responses.Status(http.StatusOK).Value.Content["application/json"].Schema = &openapi3.SchemaRef{Value: page}
+	for _, param := range []struct {
+		name, description string
+		schema            *openapi3.Schema
+	}{
+		{"model", "Alias whose account to search. Only needed when the key can use several ElevenLabs accounts.", text()},
+		{"search", "Matches name, description, labels and category", text()},
+		{"page_size", "Voices per page (ElevenLabs defaults to 10)", openapi3.NewIntegerSchema().WithMin(1).WithMax(100)},
+		{"next_page_token", "Token from the previous page", text()},
+		{"sort", "", text().WithEnum("created_at_unix", "name")},
+		{"sort_direction", "", text().WithEnum("asc", "desc")},
+		{"voice_type", "For example personal, community, default, workspace or saved", text()},
+		{"category", "For example premade, cloned, generated or professional", text()},
+		{"gender", "", text()},
+		{"age", "", text()},
+		{"accent", "", text()},
+		{"language", "Repeatable", list()},
+		{"use_cases", "Repeatable", list()},
+		{"include_total_count", "", openapi3.NewBoolSchema()},
+	} {
+		op.Parameters = append(op.Parameters, &openapi3.ParameterRef{
+			Value: openapi3.NewQueryParameter(param.name).WithSchema(param.schema).WithDescription(param.description)})
+	}
+	paths.Set("/v2/voices", &openapi3.PathItem{Get: op})
+}
+
 func addElevenLabsVoiceDesignPaths(paths *openapi3.Paths) {
 	design := openapi3.NewObjectSchema().
 		WithProperty("model", openapi3.NewStringSchema()).
@@ -241,6 +290,7 @@ func addElevenLabsSpeechPaths(paths *openapi3.Paths) {
 	addElevenLabsRealtimePaths(paths)
 	addElevenLabsVoiceDesignPaths(paths)
 	addElevenLabsVoiceChangerPaths(paths)
+	addElevenLabsVoicesPath(paths)
 	for _, route := range []struct {
 		suffix, id, summary string
 		formats             []string

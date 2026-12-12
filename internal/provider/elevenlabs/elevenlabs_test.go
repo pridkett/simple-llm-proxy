@@ -71,3 +71,27 @@ func TestCreditSubscription(t *testing.T) {
 		}
 	}
 }
+
+func TestListVoicesFailures(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("xi-api-key") == "moved" {
+			http.Redirect(w, r, "https://elsewhere.example/", http.StatusFound)
+			return
+		}
+		fmt.Fprint(w, `{"detail":"not a voice list"}`)
+	}))
+	defer upstream.Close()
+	for _, tc := range []struct{ base, key, want string }{
+		{upstream.URL + "/v1", "moved", "redirect"},
+		{upstream.URL + "/v1", "malformed", "unreadable"},
+		{upstream.URL + "/gateway", "any", "ending in /v1"},
+	} {
+		p, err := provider.Get("elevenlabs", provider.ProviderOptions{APIBase: tc.base, APIKey: tc.key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.(provider.VoiceListProvider).ListVoices(context.Background(), nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error = %v, want %q", tc.key, err, tc.want)
+		}
+	}
+}

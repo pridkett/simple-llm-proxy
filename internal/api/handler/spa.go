@@ -11,7 +11,7 @@ import (
 
 // apiPrefixes are path prefixes owned by the JSON API. The SPA fallback must
 // never serve HTML for these — an unmatched API path gets a JSON 404 instead.
-var apiPrefixes = []string{"/v1/", "/admin/", "/auth/", "/health", "/openapi.json"}
+var apiPrefixes = []string{"/v1/", "/v2/", "/admin/", "/auth/", "/health", "/openapi.json"}
 
 // SPA serves the built frontend (Vue dist directory) with an index.html
 // fallback for client-side routes. It is mounted as the router's NotFound

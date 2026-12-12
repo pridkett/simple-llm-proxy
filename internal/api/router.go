@@ -138,6 +138,7 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 			Post("/v1/responses", handler.Responses(r, store, sa, cm, dispatcher, reloader.Config().GeneralSettings, tracer))
 		mux.Get("/v1/responses/{id}", handler.GetResponseJob(store))
 		mux.Delete("/v1/responses/{id}", handler.CancelResponseJob(r, store, sa))
+		mux.Get(handler.VoicesPath, media.Voices)
 		mux.Get("/v1/models", handler.Models(r))
 		mux.Get("/v1/models/{model}", handler.ModelDetail(r, cm))
 		mux.With(middleware.RejectIssuedKeys).Patch("/v1/models/{model}/cost_map_key", handler.PatchModelMapping(cm, store))

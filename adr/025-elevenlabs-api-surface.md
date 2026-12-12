@@ -228,8 +228,8 @@ base64 previews, to the client without parsing it. It is not sent to
 `POST /v1/text-to-voice` saves a generated voice into the ElevenLabs account. That
 changes the account's voice library, which all applications share, so it
 requires the proxy master key and returns 403 to application keys and browser
-sessions. Voice remixing, voice listing and deletion, and
-`/v1/text-to-voice/{id}/stream` are outside this surface.
+sessions. Voice remixing, voice deletion and `/v1/text-to-voice/{id}/stream` are
+outside this surface. Voice listing was too, until section 10 added it.
 
 ### 8. Realtime
 
@@ -277,6 +277,29 @@ might then be reused directly.
   capture is enabled. Media routes pass no response to the capture hook. This
   keeps transcripts from `scribe_v2_medical`, which may contain PHI, out of OTel
   export. A test enforces it.
+
+### 10. Listing voices (amended 2026-12-12, #234)
+
+Text to speech and the voice changer take a `voice_id`, and a client holding only
+an application key had no way to find one. `GET /v2/voices` mirrors ElevenLabs'
+voice search:
+
+- **Access.** The key must be allowed an alias whose operation is
+  `text_to_speech` or `voice_changer`. The optional `model` query parameter names
+  the alias whose account is searched. Without it, the proxy uses the account
+  behind the key's permitted aliases, and returns 400 if they span several. An
+  alias that itself spans accounts is searched through its first deployment.
+- **Response.** The envelope is ElevenLabs' (`voices`, `has_more`,
+  `next_page_token`, `total_count`), but each voice is reduced to the fields
+  needed to choose one. ElevenLabs also returns samples, sharing settings and
+  permissions, which describe the account and not the voice, so application keys
+  don't see them.
+- **Query.** Search parameters are allowlisted like every other route.
+- **Accounting.** Listing costs no credits. Like `/v1/models`, it counts toward
+  rate limits but writes no usage record and doesn't affect deployment health.
+
+The public Voice Library (`/v1/shared-voices`) stays out of scope, as does adding
+its voices to the account, which changes state all applications share.
 
 ## Consequences
 

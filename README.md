@@ -391,6 +391,7 @@ model_list:
 | POST | `/v1/speech-to-text` | ElevenLabs batch transcription (streamed multipart upload) |
 | POST | `/v1/voice-changer/{voice_id}` (+ `/stream`) | ElevenLabs voice changer (streamed multipart upload) |
 | POST | `/v1/text-to-voice/design`, `/v1/text-to-voice` | ElevenLabs voice design previews; saving a voice requires the master key |
+| GET | `/v2/voices` | Search the ElevenLabs voices a key can use |
 | GET | `/v1/realtime`, `/v1/realtime/translations` | OpenAI Realtime WebSocket upgrade |
 | GET | `/v1/speech-to-text/realtime`, `/v1/text-to-speech/{voice_id}/stream-input` | ElevenLabs realtime transcription and text-input speech WebSockets |
 | POST | `/v1/realtime/calls`, `/v1/realtime/client_secrets` | OpenAI WebRTC setup for the proxy master key |
@@ -579,6 +580,29 @@ Each attempt records `input_characters`, the number of Unicode code points in
 it returns them. Set a deployment's optional `cost_per_character` to estimate USD
 as `input_characters` × rate. Mock recording (`X-SLP-Mock-Responses`) isn't
 available on ElevenLabs routes.
+
+#### Finding a voice
+
+`GET /v2/voices` searches the voices in the ElevenLabs account, so a client with
+only an application key can find a `voice_id`:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $APP_KEY" \
+  "$PROXY_URL/v2/voices?search=narrator&gender=female&page_size=20"
+```
+
+It takes ElevenLabs' `search`, `page_size` (1 to 100), `next_page_token`, `sort`,
+`sort_direction`, `voice_type`, `category`, `gender`, `age`, `accent`, `language`,
+`use_cases` and `include_total_count`. `language` and `use_cases` may repeat. Each
+voice has its `voice_id`, `name`, `category`, `description`, `labels`,
+`preview_url` and `verified_languages`. Samples, sharing and permission details
+are left out.
+
+The key must be allowed a `text_to_speech` or `voice_changer` alias. If its
+aliases use more than one ElevenLabs account, add `model=<alias>` to pick one.
+The account's ElevenLabs key needs read access to voices. Requests count toward
+the key's rate limits, but record no usage. The public Voice Library isn't
+searched; add a library voice to the account first.
 
 #### Speech to text
 
