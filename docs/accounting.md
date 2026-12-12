@@ -71,6 +71,17 @@ selected. Without a selected estimate, USD cost is unknown. Frameworks can use
 authorized admin or master access to retrieve the record after an agent key
 expires.
 
+OpenAI's `/v1/audio/*` routes record the same `audio_generation` evidence
+([ADR 026](../adr/026-openai-audio-metering.md)). Speech records
+`operation: "speech"` and `input_characters`, the code points of `input`, and an
+`openai/` deployment's `cost_per_character` prices them. Transcription and
+translation record `operation: "transcription"` or `"translation"`, and
+`audio_duration_ms` from the response's `usage.seconds` (when `usage.type` is
+`"duration"`) or the `verbose_json` `duration`. `audio_cost_per_second` prices
+that duration. Responses without a duration (`text`, `srt`, `vtt`, streamed
+transcripts, or token-only usage) leave the cost unknown, while any upstream
+token usage is still kept as native usage.
+
 A representative response is:
 
 ```json
