@@ -163,6 +163,48 @@ func (p *audioProvider) CreditSubscription(ctx context.Context) (*provider.Credi
 	return sub, nil
 }
 
+// voicesLimit bounds one page of at most 100 voices, samples included.
+const voicesLimit = 32 << 20
+
+// ListVoices searches the account's voices (GET /v2/voices) with the
+// deployment's own credential. Voice search is the one v2 API used here, so it
+// is addressed next to the /v1 base rather than below it.
+func (p *audioProvider) ListVoices(ctx context.Context, query url.Values) (*provider.VoicePage, error) {
+	root, ok := strings.CutSuffix(p.baseURL, "/v1")
+	if !ok {
+		return nil, errors.New("listing ElevenLabs voices needs an api_base ending in /v1")
+	}
+	target := root + "/v2/voices"
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, errors.New("invalid ElevenLabs upstream URL")
+	}
+	req.Header.Set("xi-api-key", p.apiKey)
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return nil, errors.New("ElevenLabs voices request failed")
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		return nil, errors.New("unexpected ElevenLabs redirect")
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return nil, errors.New("ElevenLabs credential may not list voices; grant the key voices read access")
+	case resp.StatusCode != http.StatusOK:
+		return nil, provider.NewHTTPError(p.Name(), resp.StatusCode, resp.Header, nil,
+			fmt.Errorf("ElevenLabs voices returned HTTP %d", resp.StatusCode))
+	}
+	var page provider.VoicePage
+	if err := json.NewDecoder(io.LimitReader(resp.Body, voicesLimit)).Decode(&page); err != nil || page.Voices == nil {
+		return nil, errors.New("ElevenLabs returned an unreadable voice list")
+	}
+	return &page, nil
+}
+
 func expectedContentType(expect provider.AudioResponse, header string) bool {
 	contentType, _, _ := mime.ParseMediaType(header)
 	switch expect {

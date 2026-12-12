@@ -70,6 +70,40 @@ type CreditMeterProvider interface {
 	CreditSubscription(ctx context.Context) (*CreditSubscription, error)
 }
 
+// Voice is what a client needs to choose a voice. Account details ElevenLabs
+// also returns (samples, sharing, permissions) are deliberately left out.
+type Voice struct {
+	VoiceID           string            `json:"voice_id"`
+	Name              string            `json:"name"`
+	Category          string            `json:"category,omitempty"`
+	Description       string            `json:"description,omitempty"`
+	Labels            map[string]string `json:"labels,omitempty"`
+	PreviewURL        string            `json:"preview_url,omitempty"`
+	VerifiedLanguages []VoiceLanguage   `json:"verified_languages,omitempty"`
+}
+
+// VoiceLanguage is a language a voice is verified to speak well.
+type VoiceLanguage struct {
+	Language string `json:"language"`
+	ModelID  string `json:"model_id,omitempty"`
+	Accent   string `json:"accent,omitempty"`
+	Locale   string `json:"locale,omitempty"`
+}
+
+// VoicePage is one page of a voice search.
+type VoicePage struct {
+	Voices        []Voice `json:"voices"`
+	HasMore       bool    `json:"has_more"`
+	NextPageToken *string `json:"next_page_token"`
+	TotalCount    *int64  `json:"total_count,omitempty"`
+}
+
+// VoiceListProvider can search the voices its account may use.
+type VoiceListProvider interface {
+	CreditAccountProvider
+	ListVoices(ctx context.Context, query url.Values) (*VoicePage, error)
+}
+
 // AudioGenerationProvider is an audio-only provider with dedicated, non-chat APIs.
 type AudioGenerationProvider interface {
 	GenerateAudio(ctx context.Context, req AudioRequest) (*http.Response, error)
