@@ -2,6 +2,8 @@ package elevenlabs
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"mime"
@@ -18,6 +20,7 @@ import (
 type audioProvider struct {
 	baseURL string
 	apiKey  string
+	account string
 	client  *http.Client
 }
 
@@ -30,6 +33,7 @@ func init() {
 		return &audioProvider{
 			baseURL: baseURL,
 			apiKey:  opts.APIKey,
+			account: accountFingerprint(baseURL, opts.APIKey),
 			client: &http.Client{
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			},
@@ -38,6 +42,16 @@ func init() {
 }
 
 func (*audioProvider) Name() string { return "elevenlabs" }
+
+// CreditAccount identifies the ElevenLabs account that bills this deployment.
+func (p *audioProvider) CreditAccount() string { return p.account }
+
+// accountFingerprint hashes the effective API base and the key, so the same
+// credential always maps to the same short ID and the ID cannot reveal the key.
+func accountFingerprint(baseURL, apiKey string) string {
+	sum := sha256.Sum256([]byte(baseURL + "\x00" + apiKey))
+	return "el_" + hex.EncodeToString(sum[:6])
+}
 
 var errAudioOnly = errors.New("ElevenLabs deployment supports audio operations only")
 

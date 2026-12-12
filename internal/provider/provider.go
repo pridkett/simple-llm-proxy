@@ -78,6 +78,7 @@ type Stream interface {
 type Deployment struct {
 	AudioCostPerSecond *float64
 	CostPerCharacter   *float64
+	CostPerCredit      *float64               // USD per reported ElevenLabs credit (ADR 027)
 	Operation          string                 // ElevenLabs operation (ADR 025); "" for other providers
 	CostPolicy         string                 // prefer_upstream (default), estimate_only, require_upstream
 	Decision           *config.DecisionConfig // nil for existing generation deployments

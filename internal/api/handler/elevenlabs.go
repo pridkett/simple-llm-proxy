@@ -78,7 +78,7 @@ func (h Media) ElevenLabs(path string) http.HandlerFunc {
 			response, err = audio.GenerateAudio(ctx, provider.AudioRequest{
 				Path: path, Query: query, Body: io.NopCloser(bytes.NewReader(body)),
 			})
-			usage := elevenLabsUsage(operation, response)
+			usage := elevenLabsUsage(operation, d, response)
 			usage.RequestedDurationMS = duration
 			if err == nil {
 				if path == config.ElevenLabsMusicPath {

@@ -208,3 +208,60 @@ func TestMediaUsageDoesNotUseTextRates(t *testing.T) {
 		})
 	}
 }
+
+// ADR 027: reported credits outrank duration and characters, every estimate
+// names its basis, and a credit rate without credits explains the fallback.
+func TestAudioEstimateBasis(t *testing.T) {
+	s := func(v string) *string { return &v }
+	n := func(v int64) *int64 { return &v }
+	for _, tc := range []struct {
+		name                         string
+		usage                        AudioGenerationUsage
+		unit, quantity, rate, amount string
+		warning                      string
+	}{
+		{"credits win", AudioGenerationUsage{CharacterCost: n(500), USDPerCredit: s("0.0002"), InputCharacters: n(11), USDPerCharacter: s("0.001")},
+			"credit", "500", "0.0002", "0.1", ""},
+		{"zero credits are a measured zero", AudioGenerationUsage{CharacterCost: n(0), USDPerCredit: s("0.0002")},
+			"credit", "0", "0.0002", "0", ""},
+		{"measured duration beats requested", AudioGenerationUsage{RequestedDurationMS: 10000, AudioDurationMS: n(2500), USDPerSecond: s("0.001")},
+			"second", "2.5", "0.001", "0.0025", ""},
+		{"duration when no credits are reported", AudioGenerationUsage{RequestedDurationMS: 4000, USDPerSecond: s("0.01"), USDPerCredit: s("0.0002")},
+			"second", "4", "0.01", "0.04", "ElevenLabs reported no credits; priced from local evidence"},
+		{"characters as the last basis", AudioGenerationUsage{InputCharacters: n(11), USDPerCharacter: s("0.001"), USDPerCredit: s("0.0002")},
+			"character", "11", "0.001", "0.011", "ElevenLabs reported no credits; priced from local evidence"},
+		{"credits without a rate fall back", AudioGenerationUsage{CharacterCost: n(500), InputCharacters: n(11), USDPerCharacter: s("0.001")},
+			"character", "11", "0.001", "0.011", ""},
+		{"credit rate alone is unknown", AudioGenerationUsage{USDPerCredit: s("0.0002")},
+			"", "", "", "", "ElevenLabs reported no credits; cost is unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, ctx := beginTest("")
+			SkipEstimate(ctx, "local pricing does not cover this media operation")
+			ObserveAudioGeneration(ctx, tc.usage)
+			r := c.Snapshot(true)
+			a := r.Attempts[0]
+			basis := a.Cost.AudioBasis
+			if tc.unit == "" {
+				if basis != nil || r.Cost.Amount != nil {
+					t.Fatalf("expected unknown cost, got %+v", a.Cost)
+				}
+			} else if basis == nil || basis.Unit != tc.unit || basis.Quantity != tc.quantity || basis.Rate != tc.rate || basis.Amount != tc.amount ||
+				r.Cost.Amount == nil || *r.Cost.Amount != tc.amount || r.Cost.Source != "estimate" {
+				t.Fatalf("basis = %+v, cost = %+v", basis, r.Cost)
+			}
+			found := tc.warning == ""
+			for _, w := range a.Warnings {
+				if w == tc.warning {
+					found = true
+				}
+				if tc.warning == "" && w != "local pricing does not cover this media operation" {
+					t.Errorf("unexpected warning %q", w)
+				}
+			}
+			if !found {
+				t.Errorf("warnings %v lack %q", a.Warnings, tc.warning)
+			}
+		})
+	}
+}

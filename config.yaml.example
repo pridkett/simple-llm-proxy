@@ -95,7 +95,8 @@ model_list:
   #   litellm_params:
   #     model: elevenlabs/eleven_text_to_sound_v3
   #     api_key: os.environ/ELEVENLABS_API_KEY
-  #   # audio_cost_per_second: 0.002  # Optional estimate in USD. Set your own rate.
+  #   # cost_per_credit: 0.00022      # Optional USD per reported ElevenLabs credit (ADR 027).
+  #   # audio_cost_per_second: 0.002  # Optional fallback estimate in USD. Set your own rate.
   # - model_name: game-music
   #   litellm_params:
   #     model: elevenlabs/music_v2
@@ -107,6 +108,7 @@ model_list:
   #   litellm_params:
   #     model: elevenlabs/eleven_v4
   #     api_key: os.environ/ELEVENLABS_API_KEY
+  #   # cost_per_credit: 0.00022      # Optional USD per reported credit; preferred when present.
   #   # cost_per_character: 0.00003  # Optional USD estimate per input character. Set your own rate.
   # - model_name: scribe
   #   litellm_params:
@@ -121,7 +123,7 @@ model_list:
   #   litellm_params:
   #     model: elevenlabs/scribe_v3_live
   #     api_key: os.environ/ELEVENLABS_API_KEY
-  # - model_name: changer             # voice changer: cost is recorded as unknown
+  # - model_name: changer             # voice changer: priced only from reported credits
   #   litellm_params:
   #     model: elevenlabs/eleven_voice_changer_v2
   #     api_key: os.environ/ELEVENLABS_API_KEY

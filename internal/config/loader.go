@@ -285,6 +285,7 @@ func parseModelConfig(item any) (ModelConfig, error) {
 	for field, target := range map[string]**float64{
 		"audio_cost_per_second": &mc.AudioCostPerSecond,
 		"cost_per_character":    &mc.CostPerCharacter,
+		"cost_per_credit":       &mc.CostPerCredit,
 	} {
 		if value, exists := m[field]; exists {
 			var rate float64

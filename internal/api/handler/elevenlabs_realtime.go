@@ -80,9 +80,11 @@ func (h Media) elevenLabsSocket(w http.ResponseWriter, req *http.Request, operat
 			upstreamQuery[name] = values
 		}
 		upstream, err = realtime.ConnectAudio(ctx, path, upstreamQuery)
-		usage := accounting.AudioGenerationUsage{Operation: operation}
+		usage := accounting.AudioGenerationUsage{Operation: operation, Account: creditAccount(d)}
 		if err == nil {
 			usage.USDPerSecond, usage.USDPerCharacter = formatRate(d.AudioCostPerSecond), formatRate(d.CostPerCharacter)
+			// Sockets report no credits; the rate makes that visible as a warning.
+			usage.USDPerCredit = formatRate(d.CostPerCredit)
 		}
 		accounting.ObserveAudioGeneration(ctx, usage)
 		return err

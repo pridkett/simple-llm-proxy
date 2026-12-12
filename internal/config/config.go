@@ -79,7 +79,8 @@ type LogSettings struct {
 type ModelConfig struct {
 	AudioCostPerSecond *float64        `yaml:"audio_cost_per_second,omitempty"`
 	CostPerCharacter   *float64        `yaml:"cost_per_character,omitempty"`
-	Operation          string          `yaml:"operation,omitempty"` // ElevenLabs only; inferred when empty (ADR 025)
+	CostPerCredit      *float64        `yaml:"cost_per_credit,omitempty"` // ElevenLabs only (ADR 027)
+	Operation          string          `yaml:"operation,omitempty"`       // ElevenLabs only; inferred when empty (ADR 025)
 	CostPolicy         string          `yaml:"cost_policy,omitempty"`
 	Decision           *DecisionConfig `yaml:"decision,omitempty"`
 	ModelName          string          `yaml:"model_name"`

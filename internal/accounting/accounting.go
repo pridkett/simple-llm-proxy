@@ -46,6 +46,16 @@ type Cost struct {
 	EstimatedAmount *string     `json:"estimated_amount"`
 	ReportedVia     string      `json:"reported_via,omitempty"`
 	Components      []Component `json:"components,omitempty"`
+	AudioBasis      *AudioBasis `json:"audio_basis,omitempty"`
+}
+
+// AudioBasis records how an audio estimate was computed (ADR 027): the unit
+// priced, its quantity, the configured USD rate per unit, and the result.
+type AudioBasis struct {
+	Unit     string `json:"unit"` // credit, second or character
+	Quantity string `json:"quantity"`
+	Rate     string `json:"rate"`
+	Amount   string `json:"amount"`
 }
 type Component struct {
 	Type   string `json:"type"`
@@ -84,15 +94,19 @@ type Attempt struct {
 // AudioGenerationUsage keeps locally measured evidence separate from upstream
 // billing metadata for audio-only operations (ADR 025).
 type AudioGenerationUsage struct {
-	Operation           string  `json:"operation,omitempty"`
-	RequestedDurationMS int64   `json:"requested_duration_ms,omitempty"`
-	AudioDurationMS     *int64  `json:"audio_duration_ms,omitempty"`
-	InputCharacters     *int64  `json:"input_characters,omitempty"`
-	CharacterCost       *int64  `json:"character_cost,omitempty"`
-	SongID              string  `json:"song_id,omitempty"`
-	RequestID           string  `json:"request_id,omitempty"`
-	USDPerSecond        *string `json:"estimated_usd_per_second,omitempty"`
-	USDPerCharacter     *string `json:"estimated_usd_per_character,omitempty"`
+	Operation           string `json:"operation,omitempty"`
+	RequestedDurationMS int64  `json:"requested_duration_ms,omitempty"`
+	AudioDurationMS     *int64 `json:"audio_duration_ms,omitempty"`
+	InputCharacters     *int64 `json:"input_characters,omitempty"`
+	CharacterCost       *int64 `json:"character_cost,omitempty"`
+	SongID              string `json:"song_id,omitempty"`
+	RequestID           string `json:"request_id,omitempty"`
+	// Account fingerprints the upstream credential that served the attempt
+	// (ADR 027), so credits can be reconciled per account.
+	Account         string  `json:"account,omitempty"`
+	USDPerSecond    *string `json:"estimated_usd_per_second,omitempty"`
+	USDPerCharacter *string `json:"estimated_usd_per_character,omitempty"`
+	USDPerCredit    *string `json:"estimated_usd_per_credit,omitempty"`
 }
 
 func ObserveAudioGeneration(ctx context.Context, usage AudioGenerationUsage) {
@@ -547,12 +561,22 @@ func aggregateUsage(r *Record) {
 }
 func price(a *Attempt) {
 	a.Cost.Components = nil
+	a.Cost.AudioBasis = nil
 	a.Cost.EstimatedAmount = a.decisionEstimate
 	a.Cost.Amount = nil
 	a.Cost.Source = "unknown"
 	if usage := a.AudioGeneration; usage != nil {
-		if amount, ok := audioEstimate(usage); ok {
-			a.Cost.EstimatedAmount = &amount
+		basis := audioEstimate(usage)
+		if basis != nil {
+			a.Cost.AudioBasis = basis
+			a.Cost.EstimatedAmount = &basis.Amount
+		}
+		if usage.USDPerCredit != nil && usage.CharacterCost == nil {
+			if basis != nil {
+				warn(a, "ElevenLabs reported no credits; priced from local evidence")
+			} else {
+				warn(a, "ElevenLabs reported no credits; cost is unknown")
+			}
 		}
 	}
 	if p := a.Pricing; p != nil && a.Usage.InputTokens != nil && a.Usage.OutputTokens != nil {
@@ -718,22 +742,39 @@ func mergeNative(a *Attempt, data json.RawMessage) {
 	a.NativeUsage, _ = json.Marshal(old)
 }
 
-// audioEstimate prices measured audio evidence with the deployment's configured
-// rate. Measured input duration takes precedence over a requested duration.
-func audioEstimate(usage *AudioGenerationUsage) (string, bool) {
+// audioEstimate prices audio evidence with the deployment's configured rates.
+// Credits the provider reported come first, then measured (or requested)
+// duration, then counted characters (ADR 027). It returns nil when no basis has
+// both a rate and evidence.
+func audioEstimate(usage *AudioGenerationUsage) *AudioBasis {
+	if usage.USDPerCredit != nil && usage.CharacterCost != nil {
+		if basis, ok := audioBasis("credit", *usage.USDPerCredit, big.NewRat(*usage.CharacterCost, 1)); ok {
+			return basis
+		}
+	}
 	if usage.USDPerSecond != nil {
 		millis := usage.RequestedDurationMS
 		if usage.AudioDurationMS != nil {
 			millis = *usage.AudioDurationMS
 		}
-		if rate, ok := new(big.Rat).SetString(*usage.USDPerSecond); ok && millis > 0 {
-			return format(rate.Mul(rate, big.NewRat(millis, 1000))), true
+		if millis > 0 {
+			if basis, ok := audioBasis("second", *usage.USDPerSecond, big.NewRat(millis, 1000)); ok {
+				return basis
+			}
 		}
 	}
 	if usage.USDPerCharacter != nil && usage.InputCharacters != nil {
-		if rate, ok := new(big.Rat).SetString(*usage.USDPerCharacter); ok {
-			return format(rate.Mul(rate, big.NewRat(*usage.InputCharacters, 1))), true
+		if basis, ok := audioBasis("character", *usage.USDPerCharacter, big.NewRat(*usage.InputCharacters, 1)); ok {
+			return basis
 		}
 	}
-	return "", false
+	return nil
+}
+
+func audioBasis(unit, rate string, quantity *big.Rat) (*AudioBasis, bool) {
+	r, ok := new(big.Rat).SetString(rate)
+	if !ok || quantity.Sign() < 0 {
+		return nil, false
+	}
+	return &AudioBasis{Unit: unit, Quantity: format(quantity), Rate: rate, Amount: format(new(big.Rat).Mul(r, quantity))}, true
 }

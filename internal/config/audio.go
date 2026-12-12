@@ -77,6 +77,9 @@ func (mc ModelConfig) ValidateAudio() error {
 		if mc.Operation != "" {
 			return fmt.Errorf("operation requires an ElevenLabs model")
 		}
+		if mc.CostPerCredit != nil {
+			return fmt.Errorf("cost_per_credit requires an ElevenLabs model")
+		}
 		// OpenAI speech is priced per input character and transcription per
 		// second of audio (ADR 026). An OpenAI model is one or the other.
 		rates := []struct {
@@ -121,6 +124,12 @@ func (mc ModelConfig) ValidateAudio() error {
 		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") ||
 			u.User != nil || u.ForceQuery || u.RawQuery != "" || strings.Contains(base, "#") {
 			return fmt.Errorf("ElevenLabs api_base must be an HTTP(S) URL without credentials, a query, or a fragment")
+		}
+	}
+	// Every operation can report credits (ADR 027).
+	if mc.CostPerCredit != nil {
+		if err := validAudioRate("cost_per_credit", *mc.CostPerCredit); err != nil {
+			return err
 		}
 	}
 	for _, rate := range []struct {
