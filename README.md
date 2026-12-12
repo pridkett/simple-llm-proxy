@@ -522,6 +522,35 @@ quantity, rate and amount behind the estimate. `audio_generation.account` names
 the ElevenLabs account that served the call with a fingerprint such as
 `el_3f9a0c1b2d4e`, which can't reveal the key.
 
+#### Reconciling credits
+
+The admin dashboard has an **ElevenLabs Credits** card, and
+`GET /admin/elevenlabs/credits` (admin session) returns the same report. For
+each ElevenLabs account among the configured deployments, it reads the
+account's live credit meter with that deployment's key and sets it next to what
+the proxy recorded for that account in the same period:
+
+```json
+{"account": "el_3f9a0c1b2d4e", "models": ["narrator", "sfx"],
+ "subscription": {"tier": "creator", "credits_used": 41200, "credits_limit": 100000,
+                  "credits_remaining": 58800, "period_start": "2026-11-20T00:00:00Z",
+                  "period_resets_at": "2026-12-20T00:00:00Z"},
+ "proxy": {"since": "2026-11-20T00:00:00Z", "calls": 812, "credited_calls": 800,
+           "credits": 39880, "estimated_usd": "8.7736", "share_of_used": 0.968,
+           "records_complete": true}}
+```
+
+- `share_of_used` well below 1 means the account is also used outside the
+  proxy (the ElevenLabs app, another integration). Give the proxy its own
+  ElevenLabs key to keep the comparison clean.
+- `records_complete` is false when `general_settings.log_retention_days` is
+  shorter than the period, so older records are gone and the share is
+  understated.
+- ElevenLabs doesn't report when a period began, so `period_start` is the next
+  reset minus the account's refresh period.
+- A key that may not read its subscription reports an `error` for that account
+  only. Grant it user read access in ElevenLabs to see the meter.
+
 #### Text to speech
 
 Text to speech mirrors ElevenLabs' native API. Put the voice ID in the path and a

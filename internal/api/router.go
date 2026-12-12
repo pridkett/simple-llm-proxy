@@ -161,6 +161,7 @@ func NewRouter(r *router.Router, store storage.Storage, reloader *config.Reloade
 		handler.RegisterMockManagement(mux, store, true)
 		mux.Get("/admin/accounting/{id}", handler.AccountingDetail(store, true))
 		mux.Get("/admin/status", handler.AdminStatus(r, startTime))
+		mux.Get("/admin/elevenlabs/credits", handler.AdminElevenLabsCredits(r, store, reloader.Config))
 		mux.Get("/admin/config", handler.AdminConfig(reloader.Config))
 		mux.Post("/admin/reload", handler.AdminReload(reloader, r))
 		mux.Get("/admin/logs", handler.AdminLogs(store))

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -45,6 +46,28 @@ type AudioRequest struct {
 // credential with a stable fingerprint that cannot reveal the key (ADR 027).
 type CreditAccountProvider interface {
 	CreditAccount() string
+}
+
+// CreditSubscription is an upstream account's credit meter for the current
+// period (ADR 027). Used and Limit are in the provider's credit unit.
+type CreditSubscription struct {
+	Tier, Status  string
+	Used, Limit   int64
+	ResetsAt      *time.Time
+	RefreshPeriod string // monthly_period, 3_month_period, 6_month_period or annual_period
+	Overage       *CreditOverage
+}
+
+// CreditOverage is the usage billed beyond the plan so far this period.
+type CreditOverage struct {
+	Amount   string `json:"amount"`
+	Currency string `json:"currency"`
+}
+
+// CreditMeterProvider can read its account's credit meter.
+type CreditMeterProvider interface {
+	CreditAccountProvider
+	CreditSubscription(ctx context.Context) (*CreditSubscription, error)
 }
 
 // AudioGenerationProvider is an audio-only provider with dedicated, non-chat APIs.

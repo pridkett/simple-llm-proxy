@@ -57,6 +57,9 @@ function mcpConnectionPath(server) {
 }
 
 export const api = {
+  elevenLabsCredits() {
+    return request('/admin/elevenlabs/credits')
+  },
   listMocks(keyId, limit, offset) {
     return request(`/admin/api-keys/${keyId}/mocks?limit=${limit}&offset=${offset}`)
   },

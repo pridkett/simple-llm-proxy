@@ -555,3 +555,13 @@ type NotificationEvent struct {
 	Payload   string    `json:"payload"` // raw JSON string
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// AudioCreditTotal sums one upstream account's completed audio attempts
+// (ADR 027). EstimatedUSD adds each attempt's selected cost where it is known.
+type AudioCreditTotal struct {
+	Calls         int64  `json:"calls"`
+	CreditedCalls int64  `json:"credited_calls"`
+	Credits       int64  `json:"credits"`
+	PricedCalls   int64  `json:"priced_calls"`
+	EstimatedUSD  string `json:"estimated_usd"`
+}
