@@ -497,6 +497,31 @@ Configured estimates count toward existing spend caps after completion, so
 use request limits and an upstream credit quota to bound usage independently.
 See [accounting details](docs/accounting.md).
 
+#### Pricing by credits
+
+ElevenLabs bills in credits and reports the credits each call consumed in its
+`character-cost` response header. Set `cost_per_credit` on any ElevenLabs
+deployment to price those credits ([ADR 027](adr/027-elevenlabs-credit-pricing.md)).
+Work the rate out from your plan: the plan price divided by its monthly
+credits, or your overage rate.
+
+```yaml
+- model_name: narrator
+  cost_per_credit: 0.00022       # e.g. $22 / 100,000 credits
+  cost_per_character: 0.00022    # optional fallback when no credits are reported
+  litellm_params: {model: elevenlabs/eleven_flash_v2_5, api_key: os.environ/ELEVENLABS_API_KEY}
+```
+
+Reported credits come first, because they already include model multipliers
+and API discounts. A Flash call for 11 characters may bill 6 credits. When a
+response carries no credits (speech to text, voice design, the realtime sockets),
+the estimate falls back to `audio_cost_per_second`, then `cost_per_character`,
+and the attempt records the warning `ElevenLabs reported no credits`. Each attempt's
+`cost.audio_basis` in the final record shows the unit (`credit`, `second` or `character`),
+quantity, rate and amount behind the estimate. `audio_generation.account` names
+the ElevenLabs account that served the call with a fingerprint such as
+`el_3f9a0c1b2d4e`, which can't reveal the key.
+
 #### Text to speech
 
 Text to speech mirrors ElevenLabs' native API. Put the voice ID in the path and a

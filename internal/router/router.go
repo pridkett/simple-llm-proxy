@@ -476,6 +476,7 @@ func buildDeployment(mc config.ModelConfig, existing []*provider.Deployment) (*p
 		CostPolicy:         mc.CostPolicy,
 		AudioCostPerSecond: mc.AudioCostPerSecond,
 		CostPerCharacter:   mc.CostPerCharacter,
+		CostPerCredit:      mc.CostPerCredit,
 		Operation:          mc.ElevenLabsOperation(),
 		Decision:           decisionConfig,
 		Provider:           prov,

@@ -100,7 +100,7 @@ func (h Media) voiceDesign(w http.ResponseWriter, req *http.Request, alias, sess
 		response, err = d.Provider.(provider.AudioGenerationProvider).GenerateAudio(ctx, provider.AudioRequest{
 			Path: path, Query: query, Body: io.NopCloser(bytes.NewReader(body)), Expect: provider.AudioJSON,
 		})
-		accounting.ObserveAudioGeneration(ctx, elevenLabsUsage(config.ElevenLabsVoiceDesign, response))
+		accounting.ObserveAudioGeneration(ctx, elevenLabsUsage(config.ElevenLabsVoiceDesign, d, response))
 		return err
 	}, func(ctx context.Context, _ string) (int, bool, error) {
 		return deliverElevenLabs(ctx, w, response, "request-id")

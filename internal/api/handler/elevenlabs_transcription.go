@@ -40,7 +40,7 @@ func (h Media) SpeechToText(w http.ResponseWriter, req *http.Request) {
 	var response *http.Response
 	h.route(w, req, upload.alias, upload.sessionID, elevenLabsRoute(config.ElevenLabsSpeechToText, false), func(ctx context.Context, d *provider.Deployment) error {
 		response, err = sendElevenLabsUpload(ctx, d, upload, provider.AudioRequest{Path: "/speech-to-text", Query: query, Expect: provider.AudioJSON})
-		usage := elevenLabsUsage(config.ElevenLabsSpeechToText, response)
+		usage := elevenLabsUsage(config.ElevenLabsSpeechToText, d, response)
 		if err == nil {
 			usage.USDPerSecond = formatRate(d.AudioCostPerSecond)
 		}

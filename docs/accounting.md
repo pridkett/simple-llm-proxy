@@ -71,6 +71,23 @@ selected. Without a selected estimate, USD cost is unknown. Frameworks can use
 authorized admin or master access to retrieve the record after an agent key
 expires.
 
+ElevenLabs deployments may also set `cost_per_credit`
+([ADR 027](../adr/027-elevenlabs-credit-pricing.md)). After a success the
+attempt records `estimated_usd_per_credit`, and when `character_cost` is present
+the estimate is `character_cost × cost_per_credit`. Reported credits come before
+duration and characters, which remain fallbacks. A credit rate with no reported
+credits adds the warning `ElevenLabs reported no credits; priced from local
+evidence` (or `...; cost is unknown`). Every attempt with an audio estimate,
+ElevenLabs or OpenAI, carries `cost.audio_basis`:
+
+```json
+"audio_basis": {"unit": "credit", "quantity": "6", "rate": "0.0002", "amount": "0.0012"}
+```
+
+`audio_generation.account` is `el_` plus the first 12 hex digits of SHA-256 of
+the effective API base URL, a NUL byte, and the API key. It's stable across
+reloads and identifies the account without revealing the key.
+
 OpenAI's `/v1/audio/*` routes record the same `audio_generation` evidence
 ([ADR 026](../adr/026-openai-audio-metering.md)). Speech records
 `operation: "speech"` and `input_characters`, the code points of `input`, and an

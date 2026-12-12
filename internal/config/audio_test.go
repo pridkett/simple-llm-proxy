@@ -37,6 +37,9 @@ model_list:
 		{"non-audio provider", "elevenlabs/", "anthropic/", "audio_cost_per_second requires an ElevenLabs or OpenAI model"},
 		{"both rates on OpenAI", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "audio_cost_per_second: 0.0025\n    cost_per_character: 0.001\n    litellm_params:\n      model: openai/", "not both"},
 		{"operation on non-audio provider", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "operation: music\n    litellm_params:\n      model: openai/", "operation requires an ElevenLabs model"},
+		{"credit rate on another provider", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "cost_per_credit: 0.0002\n    litellm_params:\n      model: openai/", "cost_per_credit requires an ElevenLabs model"},
+		{"negative credit rate", "audio_cost_per_second: 0.0025", "cost_per_credit: -0.0002", "cost_per_credit must be finite and nonnegative"},
+		{"credit rate as text", "audio_cost_per_second: 0.0025", "cost_per_credit: cheap", "cost_per_credit must be a number"},
 		{"credential in base URL", "api_key:", "api_base: https://user:secret@example.com/v1\n      api_key:", "without credentials"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -45,6 +48,34 @@ model_list:
 				t.Fatalf("validation error = %v, want %q", err, tc.message)
 			}
 		})
+	}
+}
+
+// Credits are reported by every operation, so cost_per_credit fits each one
+// and combines with the local fallback rates (ADR 027).
+func TestElevenLabsCreditRate(t *testing.T) {
+	t.Setenv("TEST_ELEVENLABS_KEY", "server-key")
+	cfg, err := Parse([]byte(`
+model_list:
+  - model_name: narrator
+    cost_per_credit: 0.00022
+    cost_per_character: 0.0002
+    litellm_params: {model: elevenlabs/eleven_v3, api_key: os.environ/TEST_ELEVENLABS_KEY}
+  - model_name: changer
+    cost_per_credit: 0.00022
+    litellm_params: {model: elevenlabs/eleven_multilingual_sts_v2, api_key: os.environ/TEST_ELEVENLABS_KEY}
+  - model_name: scribe
+    cost_per_credit: 0
+    audio_cost_per_second: 0.0001
+    litellm_params: {model: elevenlabs/scribe_v3, api_key: os.environ/TEST_ELEVENLABS_KEY}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []float64{0.00022, 0.00022, 0} {
+		if rate := cfg.ModelList[i].CostPerCredit; rate == nil || *rate != want {
+			t.Errorf("%s cost_per_credit = %v, want %v", cfg.ModelList[i].ModelName, rate, want)
+		}
 	}
 }
 

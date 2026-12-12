@@ -44,7 +44,7 @@ func (h Media) VoiceChanger(variant string) http.HandlerFunc {
 			response, err = sendElevenLabsUpload(ctx, d, upload, provider.AudioRequest{
 				Path: "/voice-changer/" + voice + variant, Query: query, Expect: provider.AudioBinary,
 			})
-			accounting.ObserveAudioGeneration(ctx, elevenLabsUsage(config.ElevenLabsVoiceChanger, response))
+			accounting.ObserveAudioGeneration(ctx, elevenLabsUsage(config.ElevenLabsVoiceChanger, d, response))
 			return err
 		}, func(ctx context.Context, _ string) (int, bool, error) {
 			return deliverElevenLabs(ctx, w, response, "character-cost", "request-id")

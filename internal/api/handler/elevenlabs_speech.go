@@ -130,9 +130,12 @@ func allowlistFields(fields map[string]json.RawMessage, allowed map[string]bool,
 }
 
 // elevenLabsUsage collects upstream billing metadata common to every operation.
-func elevenLabsUsage(operation string, response *http.Response) accounting.AudioGenerationUsage {
-	usage := accounting.AudioGenerationUsage{Operation: operation}
+// elevenLabsUsage starts an attempt's audio evidence: the serving account, and
+// after an upstream success the reported credits and the credit rate (ADR 027).
+func elevenLabsUsage(operation string, d *provider.Deployment, response *http.Response) accounting.AudioGenerationUsage {
+	usage := accounting.AudioGenerationUsage{Operation: operation, Account: creditAccount(d)}
 	if response != nil {
+		usage.USDPerCredit = formatRate(d.CostPerCredit)
 		if cost, err := strconv.ParseInt(response.Header.Get("character-cost"), 10, 64); err == nil && cost >= 0 {
 			usage.CharacterCost = &cost
 		}
@@ -141,6 +144,13 @@ func elevenLabsUsage(operation string, response *http.Response) accounting.Audio
 		}
 	}
 	return usage
+}
+
+func creditAccount(d *provider.Deployment) string {
+	if account, ok := d.Provider.(provider.CreditAccountProvider); ok {
+		return account.CreditAccount()
+	}
+	return ""
 }
 
 func formatRate(rate *float64) *string {
@@ -229,7 +239,7 @@ func (h Media) speak(w http.ResponseWriter, req *http.Request, call speechCall) 
 		response, err = d.Provider.(provider.AudioGenerationProvider).GenerateAudio(ctx, provider.AudioRequest{
 			Path: "/text-to-speech/" + call.voice + call.variant, Query: call.query, Body: io.NopCloser(bytes.NewReader(body)), Expect: expect,
 		})
-		usage := elevenLabsUsage(config.ElevenLabsTextToSpeech, response)
+		usage := elevenLabsUsage(config.ElevenLabsTextToSpeech, d, response)
 		usage.InputCharacters = &characters
 		if err == nil {
 			usage.USDPerCharacter = formatRate(d.CostPerCharacter)

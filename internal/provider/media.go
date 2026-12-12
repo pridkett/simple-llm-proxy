@@ -41,6 +41,12 @@ type AudioRequest struct {
 	Expect      AudioResponse
 }
 
+// CreditAccountProvider names the billing account behind a deployment's
+// credential with a stable fingerprint that cannot reveal the key (ADR 027).
+type CreditAccountProvider interface {
+	CreditAccount() string
+}
+
 // AudioGenerationProvider is an audio-only provider with dedicated, non-chat APIs.
 type AudioGenerationProvider interface {
 	GenerateAudio(ctx context.Context, req AudioRequest) (*http.Response, error)

@@ -129,7 +129,7 @@ func (h Media) openAITranscription(w http.ResponseWriter, req *http.Request, inp
 		})
 		_ = reader.Close()
 		<-done
-		usage := elevenLabsUsage(config.ElevenLabsSpeechToText, response)
+		usage := elevenLabsUsage(config.ElevenLabsSpeechToText, d, response)
 		if err == nil {
 			usage.USDPerSecond = formatRate(d.AudioCostPerSecond)
 		}
