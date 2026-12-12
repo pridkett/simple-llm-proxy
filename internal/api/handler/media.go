@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -74,21 +75,36 @@ func (h Media) HTTP(path string) http.HandlerFunc {
 			response, err = d.Provider.(provider.MediaProvider).ForwardMedia(ctx, path, contentType, body, req.Header)
 			if err == nil && evidence != nil {
 				usage := *evidence
-				usage.USDPerCharacter = formatRate(d.CostPerCharacter)
+				if path == "/audio/speech" {
+					usage.USDPerCharacter = formatRate(d.CostPerCharacter)
+				} else {
+					usage.USDPerSecond = formatRate(d.AudioCostPerSecond)
+				}
 				accounting.ObserveAudioGeneration(ctx, usage)
 			}
 			return err
 		}, func(ctx context.Context, _ string) (int, bool, error) {
-			return deliverMediaHTTP(ctx, w, response, "Location", "OpenAI-Request-ID")
+			var observe func(context.Context, []byte)
+			if evidence != nil && path != "/audio/speech" {
+				observe = observeOpenAIAudioDuration
+			}
+			return deliverMediaHTTP(ctx, w, response, observe, "Location", "OpenAI-Request-ID")
 		})
 	}
 }
 
 // openAIAudioEvidence is the locally measured billing basis of an OpenAI audio
 // request (ADR 026), or nil for other media. Speech counts the code points of
-// input, which is known before any audio is returned.
+// input, which is known before any audio is returned. Transcription and
+// translation learn their duration from the response.
 func openAIAudioEvidence(path string, input mediaBody) *accounting.AudioGenerationUsage {
-	if path != "/audio/speech" {
+	switch path {
+	case "/audio/transcriptions":
+		return &accounting.AudioGenerationUsage{Operation: "transcription"}
+	case "/audio/translations":
+		return &accounting.AudioGenerationUsage{Operation: "translation"}
+	case "/audio/speech":
+	default:
 		return nil
 	}
 	var text string
@@ -99,7 +115,31 @@ func openAIAudioEvidence(path string, input mediaBody) *accounting.AudioGenerati
 	return &accounting.AudioGenerationUsage{Operation: "speech", InputCharacters: &characters}
 }
 
-func deliverMediaHTTP(ctx context.Context, w http.ResponseWriter, response *http.Response, extraHeaders ...string) (int, bool, error) {
+// observeOpenAIAudioDuration reads the billed input duration of an OpenAI
+// transcript: usage.seconds for duration usage, else verbose_json's duration.
+func observeOpenAIAudioDuration(ctx context.Context, data []byte) {
+	var body struct {
+		Duration *float64
+		Usage    struct {
+			Type    string
+			Seconds *float64
+		}
+	}
+	if json.Unmarshal(data, &body) != nil {
+		return
+	}
+	seconds := body.Duration
+	if body.Usage.Type == "duration" && body.Usage.Seconds != nil {
+		seconds = body.Usage.Seconds
+	}
+	if seconds != nil && *seconds >= 0 && *seconds < math.MaxInt64/1000 {
+		observeAudioDuration(ctx, int64(math.Round(*seconds*1000)))
+	}
+}
+
+// deliverMediaHTTP forwards an upstream response. observe, when set, also sees
+// a buffered JSON body, and lets its cost arrive in a trailer.
+func deliverMediaHTTP(ctx context.Context, w http.ResponseWriter, response *http.Response, observe func(context.Context, []byte), extraHeaders ...string) (int, bool, error) {
 	defer response.Body.Close()
 	for _, name := range append([]string{"Content-Type", "Content-Disposition"}, extraHeaders...) {
 		if value := response.Header.Get(name); value != "" {
@@ -110,7 +150,7 @@ func deliverMediaHTTP(ctx context.Context, w http.ResponseWriter, response *http
 	contentType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	sse := contentType == "text/event-stream"
 	audio := strings.HasPrefix(contentType, "audio/") || contentType == "application/octet-stream"
-	callAccountingFromContext(ctx).prepareResponseCost(sse || audio)
+	callAccountingFromContext(ctx).prepareResponseCost(sse || audio || observe != nil)
 	var output io.Writer = w
 	if sse || audio {
 		w.Header().Set("X-Accel-Buffering", "no")
@@ -124,7 +164,13 @@ func deliverMediaHTTP(ctx context.Context, w http.ResponseWriter, response *http
 		return response.StatusCode, true, copyMediaEvents(output, response.Body, func(data []byte) error { accounting.ObserveJSON(ctx, data); return nil })
 	}
 	if contentType == "application/json" {
-		return response.StatusCode, false, copyMediaJSON(output, response.Body, func(data []byte) error { accounting.ObserveJSON(ctx, data); return nil })
+		return response.StatusCode, false, copyMediaJSON(output, response.Body, func(data []byte) error {
+			accounting.ObserveJSON(ctx, data)
+			if observe != nil {
+				observe(ctx, data)
+			}
+			return nil
+		})
 	}
 	_, err := io.Copy(output, response.Body)
 	return response.StatusCode, audio, err

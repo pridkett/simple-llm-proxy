@@ -89,7 +89,7 @@ func (h Media) ElevenLabs(path string) http.HandlerFunc {
 			accounting.ObserveAudioGeneration(ctx, usage)
 			return err
 		}, func(ctx context.Context, _ string) (int, bool, error) {
-			return deliverMediaHTTP(ctx, w, response, metadataHeader)
+			return deliverMediaHTTP(ctx, w, response, nil, metadataHeader)
 		})
 	}
 }

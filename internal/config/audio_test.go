@@ -34,7 +34,8 @@ model_list:
 		{"character rate on sound", "audio_cost_per_second: 0.0025", "cost_per_character: 0.001", "cost_per_character does not apply to the ElevenLabs sound_generation operation"},
 		{"character rate on another provider", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "cost_per_character: 0.001\n    litellm_params:\n      model: anthropic/", "cost_per_character requires an ElevenLabs or OpenAI model"},
 		{"negative OpenAI character rate", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "cost_per_character: -0.001\n    litellm_params:\n      model: openai/", "finite and nonnegative"},
-		{"non-audio provider", "elevenlabs/", "openai/", "requires an ElevenLabs model"},
+		{"non-audio provider", "elevenlabs/", "anthropic/", "audio_cost_per_second requires an ElevenLabs or OpenAI model"},
+		{"both rates on OpenAI", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "audio_cost_per_second: 0.0025\n    cost_per_character: 0.001\n    litellm_params:\n      model: openai/", "not both"},
 		{"operation on non-audio provider", "audio_cost_per_second: 0.0025\n    litellm_params:\n      model: elevenlabs/", "operation: music\n    litellm_params:\n      model: openai/", "operation requires an ElevenLabs model"},
 		{"credential in base URL", "api_key:", "api_base: https://user:secret@example.com/v1\n      api_key:", "without credentials"},
 	} {
@@ -47,19 +48,25 @@ model_list:
 	}
 }
 
-func TestOpenAISpeechCharacterRate(t *testing.T) {
+func TestOpenAIAudioRates(t *testing.T) {
 	t.Setenv("TEST_OPENAI_KEY", "server-key")
 	cfg, err := Parse([]byte(`
 model_list:
   - model_name: narrator
     cost_per_character: 0.000015
     litellm_params: {model: openai/tts-1, api_key: os.environ/TEST_OPENAI_KEY}
+  - model_name: transcriber
+    audio_cost_per_second: 0.0001
+    litellm_params: {model: openai/whisper-1, api_key: os.environ/TEST_OPENAI_KEY}
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rate := cfg.ModelList[0].CostPerCharacter; rate == nil || *rate != 0.000015 {
 		t.Fatalf("cost_per_character = %v", rate)
+	}
+	if rate := cfg.ModelList[1].AudioCostPerSecond; rate == nil || *rate != 0.0001 {
+		t.Fatalf("audio_cost_per_second = %v", rate)
 	}
 }
 
