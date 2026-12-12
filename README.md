@@ -22,6 +22,7 @@ client examples are documented in [Request accounting](docs/accounting.md).
 ## Features
 
 - **OpenAI-compatible API** - Chat completions, streamed tools, and embeddings
+- **Audio and images** - OpenAI speech, transcription, images, and Realtime, plus ElevenLabs text to speech, speech to text, sound effects, music, and voice tools, with per-deployment audio pricing
 - **Multi-provider support** - Route requests to OpenAI, OpenRouter, Anthropic, and Ollama
 - **Automatic message translation** - Converts OpenAI format to Anthropic format transparently
 - **Streaming support** - Full SSE streaming for both providers
@@ -409,6 +410,30 @@ Configure native OpenAI aliases in `model_list` with an OpenAI API key. The
 the alias in `model` for Images, Audio, and Chat Completions. Dedicated image
 edits and file transcription accept multipart uploads. Speech can return binary
 audio, and upstream SSE is forwarded as it arrives.
+
+OpenAI audio has no token price in the cost map, so set a rate on the
+deployment to meter it ([ADR 026](adr/026-openai-audio-metering.md)).
+`cost_per_character` prices `/v1/audio/speech` by the Unicode code points in
+`input`. `audio_cost_per_second` prices `/v1/audio/transcriptions` and
+`/v1/audio/translations` by the duration OpenAI reports: `usage.seconds` in
+`json` responses, or `duration` in `verbose_json`. A deployment sets one of the
+two. Transcripts requested as `text`, `srt` or `vtt`, streamed transcripts, and
+token-only usage carry no duration, so their cost stays unknown. Token-billed
+models such as `gpt-4o-mini-tts` and `gpt-4o-transcribe` can use these rates as
+an approximation of OpenAI's per-minute estimates.
+
+```yaml
+- model_name: tts
+  cost_per_character: 0.000015    # tts-1: $15 per million characters
+  litellm_params: {model: openai/tts-1, api_key: os.environ/OPENAI_API_KEY}
+- model_name: whisper
+  audio_cost_per_second: 0.0001   # whisper-1: $0.006 per minute
+  litellm_params: {model: openai/whisper-1, api_key: os.environ/OPENAI_API_KEY}
+```
+
+Check current prices on OpenAI's pricing page; the proxy never builds them in.
+JSON transcripts send their estimate in the `X-Request-Cost` trailer, because
+the duration is known only after the body is read.
 
 For the Responses image tool, use a supported OpenAI chat model alias as the
 top-level `model`. Set the tool's model to its OpenAI ID, for example

@@ -57,6 +57,18 @@ model_list:
   #   litellm_params:
   #     model: openai/gpt-audio-1.5
   #     api_key: os.environ/OPENAI_API_KEY
+  # Optional audio rates (ADR 026): cost_per_character for speech,
+  # audio_cost_per_second for transcription. Check OpenAI's current prices.
+  # - model_name: tts-1
+  #   cost_per_character: 0.000015
+  #   litellm_params:
+  #     model: openai/tts-1
+  #     api_key: os.environ/OPENAI_API_KEY
+  # - model_name: whisper-1
+  #   audio_cost_per_second: 0.0001
+  #   litellm_params:
+  #     model: openai/whisper-1
+  #     api_key: os.environ/OPENAI_API_KEY
   # - model_name: gpt-4o-mini-tts
   #   litellm_params:
   #     model: openai/gpt-4o-mini-tts
