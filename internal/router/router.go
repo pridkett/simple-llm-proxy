@@ -657,3 +657,14 @@ func (r *Router) ModelToPool() map[string]*Pool {
 	}
 	return cp
 }
+
+// Deployments returns every configured deployment, in no particular order.
+func (r *Router) Deployments() []*provider.Deployment {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var all []*provider.Deployment
+	for _, ds := range r.deployments {
+		all = append(all, ds...)
+	}
+	return all
+}

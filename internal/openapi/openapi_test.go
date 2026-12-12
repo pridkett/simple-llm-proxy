@@ -76,6 +76,7 @@ func TestSpec_HasExpectedPaths(t *testing.T) {
 		"/v1/models",
 		"/v1/completions",
 		"/admin/status",
+		"/admin/elevenlabs/credits",
 		"/admin/config",
 		"/admin/logs",
 		"/admin/reload",

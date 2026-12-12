@@ -88,6 +88,12 @@ ElevenLabs or OpenAI, carries `cost.audio_basis`:
 the effective API base URL, a NUL byte, and the API key. It's stable across
 reloads and identifies the account without revealing the key.
 
+`GET /admin/elevenlabs/credits` groups completed attempts in final records by
+`account` and sums `character_cost`, the attempts that reported it, and the
+selected USD amounts, from the account's current period start (or the last 30
+days when the meter is unavailable). See the README's "Reconciling credits"
+section for the response.
+
 OpenAI's `/v1/audio/*` routes record the same `audio_generation` evidence
 ([ADR 026](../adr/026-openai-audio-metering.md)). Speech records
 `operation: "speech"` and `input_characters`, the code points of `input`, and an

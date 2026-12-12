@@ -23,6 +23,7 @@ func buildPaths() *openapi3.Paths {
 	paths.Set("/v1/models", modelsPath())
 	paths.Set("/v1/completions", completionsPath())
 	paths.Set("/admin/status", adminStatusPath())
+	paths.Set("/admin/elevenlabs/credits", adminElevenLabsCreditsPath())
 	paths.Set("/admin/config", adminConfigPath())
 	paths.Set("/admin/logs", adminLogsPath())
 	paths.Set("/admin/reload", adminReloadPath())
@@ -347,6 +348,50 @@ func adminStatusPath() *openapi3.PathItem {
 					},
 				}),
 				openapi3.WithStatus(http.StatusUnauthorized, errorResponseRef("Authentication failed")),
+			),
+		},
+	}
+}
+
+// adminElevenLabsCreditsPath documents the credit reconciliation report (ADR 027).
+func adminElevenLabsCreditsPath() *openapi3.PathItem {
+	str, num := openapi3.NewStringSchema, openapi3.NewInt64Schema
+	described := func(schema *openapi3.Schema, text string) *openapi3.Schema { schema.Description = text; return schema }
+	when := func() *openapi3.Schema { return openapi3.NewDateTimeSchema() }
+	subscription := openapi3.NewObjectSchema().
+		WithProperty("tier", str()).WithProperty("status", str()).
+		WithProperty("credits_used", num()).WithProperty("credits_limit", num()).WithProperty("credits_remaining", num()).
+		WithProperty("period_start", when()).WithProperty("period_resets_at", when()).
+		WithProperty("refresh_period", str()).
+		WithProperty("current_overage", openapi3.NewObjectSchema().WithProperty("amount", str()).WithProperty("currency", str()))
+	proxy := openapi3.NewObjectSchema().
+		WithProperty("since", when()).WithProperty("calls", num()).WithProperty("credited_calls", num()).
+		WithProperty("credits", num()).WithProperty("priced_calls", num()).
+		WithProperty("estimated_usd", described(str(), "Decimal USD; sum of the selected costs that are known")).
+		WithProperty("share_of_used", described(openapi3.NewFloat64Schema(), "Proxy credits over the account's credits used")).
+		WithProperty("records_complete", described(openapi3.NewBoolSchema(), "False when log retention has deleted part of the window"))
+	account := openapi3.NewObjectSchema().
+		WithProperty("account", described(str(), "el_ + 12 hex digits; a fingerprint that cannot reveal the key")).
+		WithProperty("models", openapi3.NewArraySchema().WithItems(str())).
+		WithProperty("subscription", subscription).
+		WithProperty("error", described(str(), "Why the account meter could not be read")).
+		WithProperty("proxy", proxy)
+	report := openapi3.NewObjectSchema().
+		WithProperty("accounts", openapi3.NewArraySchema().WithItems(account)).
+		WithProperty("generated_at", when())
+	return &openapi3.PathItem{
+		Get: &openapi3.Operation{
+			Tags:        []string{"Admin"},
+			Summary:     "Reconcile ElevenLabs credits",
+			Description: "For each ElevenLabs account among the configured deployments, the account's credit meter next to the credits the proxy recorded since the current period began (ADR 027). Requires an admin session.",
+			OperationID: "getAdminElevenLabsCredits",
+			Responses: openapi3.NewResponses(
+				openapi3.WithStatus(http.StatusOK, &openapi3.ResponseRef{Value: &openapi3.Response{
+					Description: strPtr("Credit reconciliation per account"),
+					Content:     openapi3.NewContentWithJSONSchema(report),
+				}}),
+				openapi3.WithStatus(http.StatusUnauthorized, errorResponseRef("Authentication failed")),
+				openapi3.WithStatus(http.StatusForbidden, errorResponseRef("Admin required")),
 			),
 		},
 	}

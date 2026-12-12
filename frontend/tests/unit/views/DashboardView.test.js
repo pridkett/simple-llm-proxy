@@ -132,10 +132,14 @@ describe('DashboardView', () => {
     await router.push('/')
     const wrapper = mount(DashboardView, { global: { plugins: [router] } })
     await flushPromises()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    // The dashboard loads its status and the optional ElevenLabs credits card.
+    const calls = (path) => fetchMock.mock.calls.filter(([url]) => url === path).length
+    expect(calls('/admin/status')).toBe(1)
+    expect(calls('/admin/elevenlabs/credits')).toBe(1)
 
     await wrapper.find('button').trigger('click')
     await flushPromises()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(calls('/admin/status')).toBe(2)
+    expect(calls('/admin/elevenlabs/credits')).toBe(2)
   })
 })

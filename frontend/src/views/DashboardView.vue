@@ -66,6 +66,8 @@
         </div>
       </div>
 
+      <ElevenLabsCredits :refresh="refreshCount" />
+
       <!-- Router settings -->
       <div class="card mt-4">
         <div class="px-6 py-4 border-b border-gray-100 dark:border-gray-700">
@@ -96,16 +98,19 @@ import { api } from '../api/client.js'
 import LoadingSpinner from '../components/LoadingSpinner.vue'
 import ErrorAlert from '../components/ErrorAlert.vue'
 import StatusBadge from '../components/StatusBadge.vue'
+import ElevenLabsCredits from '../components/ElevenLabsCredits.vue'
 
 const data = ref(null)
 const loading = ref(false)
 const error = ref('')
+const refreshCount = ref(0)
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
     data.value = await api.status()
+    refreshCount.value++
   } catch (e) {
     error.value = e.message
   } finally {

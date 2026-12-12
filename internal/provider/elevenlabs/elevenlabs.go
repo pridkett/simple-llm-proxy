@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/gorilla/websocket"
 
@@ -108,6 +111,56 @@ func (p *audioProvider) GenerateAudio(ctx context.Context, ar provider.AudioRequ
 		return nil, errors.New("ElevenLabs returned an unexpected content type")
 	}
 	return resp, nil
+}
+
+// subscriptionLimit bounds the subscription document, which is a few KiB.
+const subscriptionLimit = 1 << 20
+
+// CreditSubscription reads the account's credit meter (GET /user/subscription)
+// with the deployment's own credential. Credits are what ElevenLabs calls
+// characters in this response.
+func (p *audioProvider) CreditSubscription(ctx context.Context) (*provider.CreditSubscription, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+"/user/subscription", nil)
+	if err != nil {
+		return nil, errors.New("invalid ElevenLabs upstream URL")
+	}
+	req.Header.Set("xi-api-key", p.apiKey)
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return nil, errors.New("ElevenLabs subscription request failed")
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return nil, errors.New("ElevenLabs credential may not read its subscription; grant the key user read access")
+	case resp.StatusCode != http.StatusOK:
+		return nil, fmt.Errorf("ElevenLabs subscription returned HTTP %d", resp.StatusCode)
+	}
+	var body struct {
+		Tier                        string                  `json:"tier"`
+		Status                      string                  `json:"status"`
+		CharacterCount              *int64                  `json:"character_count"`
+		CharacterLimit              *int64                  `json:"character_limit"`
+		NextCharacterCountResetUnix *int64                  `json:"next_character_count_reset_unix"`
+		CharacterRefreshPeriod      string                  `json:"character_refresh_period"`
+		CurrentOverage              *provider.CreditOverage `json:"current_overage"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, subscriptionLimit)).Decode(&body); err != nil {
+		return nil, errors.New("ElevenLabs returned an unreadable subscription")
+	}
+	if body.CharacterCount == nil || body.CharacterLimit == nil || *body.CharacterCount < 0 || *body.CharacterLimit < 0 {
+		return nil, errors.New("ElevenLabs subscription lacks its credit counts")
+	}
+	sub := &provider.CreditSubscription{
+		Tier: body.Tier, Status: body.Status, Used: *body.CharacterCount, Limit: *body.CharacterLimit,
+		RefreshPeriod: body.CharacterRefreshPeriod, Overage: body.CurrentOverage,
+	}
+	if body.NextCharacterCountResetUnix != nil && *body.NextCharacterCountResetUnix > 0 {
+		reset := time.Unix(*body.NextCharacterCountResetUnix, 0).UTC()
+		sub.ResetsAt = &reset
+	}
+	return sub, nil
 }
 
 func expectedContentType(expect provider.AudioResponse, header string) bool {
