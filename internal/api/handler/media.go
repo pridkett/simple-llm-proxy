@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/pwagstro/simple_llm_proxy/internal/accounting"
 	"github.com/pwagstro/simple_llm_proxy/internal/api/middleware"
@@ -61,6 +63,7 @@ func (h Media) HTTP(path string) http.HandlerFunc {
 			return
 		}
 
+		evidence := openAIAudioEvidence(path, input)
 		var response *http.Response
 		h.route(w, req, input.model, input.sessionID, openAIMediaRoute(realtime), func(ctx context.Context, d *provider.Deployment) error {
 			body, contentType, err := input.open(d.ActualModel)
@@ -69,11 +72,31 @@ func (h Media) HTTP(path string) http.HandlerFunc {
 			}
 			defer body.Close()
 			response, err = d.Provider.(provider.MediaProvider).ForwardMedia(ctx, path, contentType, body, req.Header)
+			if err == nil && evidence != nil {
+				usage := *evidence
+				usage.USDPerCharacter = formatRate(d.CostPerCharacter)
+				accounting.ObserveAudioGeneration(ctx, usage)
+			}
 			return err
 		}, func(ctx context.Context, _ string) (int, bool, error) {
 			return deliverMediaHTTP(ctx, w, response, "Location", "OpenAI-Request-ID")
 		})
 	}
+}
+
+// openAIAudioEvidence is the locally measured billing basis of an OpenAI audio
+// request (ADR 026), or nil for other media. Speech counts the code points of
+// input, which is known before any audio is returned.
+func openAIAudioEvidence(path string, input mediaBody) *accounting.AudioGenerationUsage {
+	if path != "/audio/speech" {
+		return nil
+	}
+	var text string
+	if json.Unmarshal(input.fields["input"], &text) != nil {
+		return nil
+	}
+	characters := int64(utf8.RuneCountInString(text))
+	return &accounting.AudioGenerationUsage{Operation: "speech", InputCharacters: &characters}
 }
 
 func deliverMediaHTTP(ctx context.Context, w http.ResponseWriter, response *http.Response, extraHeaders ...string) (int, bool, error) {

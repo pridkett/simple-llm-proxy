@@ -74,16 +74,20 @@ func (mc ModelConfig) ElevenLabsOperation() string {
 func (mc ModelConfig) ValidateAudio() error {
 	parsed := ParseModelString(mc.LiteLLMParams.Model)
 	if parsed.Provider != "elevenlabs" {
-		if mc.AudioCostPerSecond != nil {
-			return fmt.Errorf("audio_cost_per_second requires an ElevenLabs model")
-		}
-		if mc.CostPerCharacter != nil {
-			return fmt.Errorf("cost_per_character requires an ElevenLabs model")
-		}
 		if mc.Operation != "" {
 			return fmt.Errorf("operation requires an ElevenLabs model")
 		}
-		return nil
+		if mc.AudioCostPerSecond != nil {
+			return fmt.Errorf("audio_cost_per_second requires an ElevenLabs model")
+		}
+		if mc.CostPerCharacter == nil {
+			return nil
+		}
+		// OpenAI speech is priced per input character (ADR 026).
+		if parsed.Provider != "openai" {
+			return fmt.Errorf("cost_per_character requires an ElevenLabs or OpenAI model")
+		}
+		return validAudioRate("cost_per_character", *mc.CostPerCharacter)
 	}
 	if mc.Operation != "" && !slices.Contains(ElevenLabsOperations, mc.Operation) {
 		return fmt.Errorf("unknown ElevenLabs operation %q; use one of %s", mc.Operation, strings.Join(ElevenLabsOperations, ", "))
@@ -123,9 +127,16 @@ func (mc ModelConfig) ValidateAudio() error {
 		if !slices.Contains(rate.operations, operation) {
 			return fmt.Errorf("%s does not apply to the ElevenLabs %s operation", rate.name, operation)
 		}
-		if math.IsNaN(*rate.value) || math.IsInf(*rate.value, 0) || *rate.value < 0 {
-			return fmt.Errorf("%s must be finite and nonnegative", rate.name)
+		if err := validAudioRate(rate.name, *rate.value); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func validAudioRate(name string, value float64) error {
+	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+		return fmt.Errorf("%s must be finite and nonnegative", name)
 	}
 	return nil
 }
