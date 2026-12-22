@@ -668,3 +668,23 @@ func (r *Router) Deployments() []*provider.Deployment {
 	}
 	return all
 }
+
+// TranslatedImageAlias selects the native image adapter only for aliases
+// without an existing OpenAI media deployment.
+func (r *Router) TranslatedImageAlias(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	found := false
+	for _, d := range r.deployments[name] {
+		if d.Decision != nil {
+			continue
+		}
+		switch d.Provider.(type) {
+		case provider.MediaProvider:
+			return false
+		case provider.ImageGenerationProvider:
+			found = true
+		}
+	}
+	return found
+}

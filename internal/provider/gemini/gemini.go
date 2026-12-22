@@ -45,6 +45,7 @@ type geminiContent struct {
 }
 
 type geminiPart struct {
+	InlineData       *inlineImage            `json:"inlineData,omitempty"`
 	Text             string                  `json:"text,omitempty"`
 	FunctionCall     *geminiFunctionCall     `json:"functionCall,omitempty"`
 	FunctionResponse *geminiFunctionResponse `json:"functionResponse,omitempty"`
@@ -61,11 +62,13 @@ type geminiFunctionResponse struct {
 }
 
 type geminiGenerationConfig struct {
-	Temperature     *float64 `json:"temperature,omitempty"`
-	TopP            *float64 `json:"topP,omitempty"`
-	TopK            *int     `json:"topK,omitempty"`
-	MaxOutputTokens *int     `json:"maxOutputTokens,omitempty"`
-	StopSequences   []string `json:"stopSequences,omitempty"`
+	ResponseModalities []string     `json:"responseModalities,omitempty"`
+	ImageConfig        *imageConfig `json:"imageConfig,omitempty"`
+	Temperature        *float64     `json:"temperature,omitempty"`
+	TopP               *float64     `json:"topP,omitempty"`
+	TopK               *int         `json:"topK,omitempty"`
+	MaxOutputTokens    *int         `json:"maxOutputTokens,omitempty"`
+	StopSequences      []string     `json:"stopSequences,omitempty"`
 }
 
 type geminiSafetySetting struct {
@@ -74,7 +77,8 @@ type geminiSafetySetting struct {
 }
 
 type geminiTool struct {
-	FunctionDeclarations []geminiFunctionDeclaration `json:"functionDeclarations"`
+	GoogleSearch         *struct{}                   `json:"googleSearch,omitempty"`
+	FunctionDeclarations []geminiFunctionDeclaration `json:"functionDeclarations,omitempty"`
 }
 
 type geminiFunctionDeclaration struct {

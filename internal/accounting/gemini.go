@@ -59,3 +59,49 @@ func ObserveGeminiUsage(ctx context.Context, raw json.RawMessage, interaction bo
 	a.nativeCaptured = true
 	observeUsage(a, &u)
 }
+
+// ObserveGeminiImageUsage separates image tokens from text and thinking.
+// For IMAGE-only requests all candidate tokens are images when Google omits
+// the modality breakdown. Thinking is separately reported in both cases.
+func ObserveGeminiImageUsage(ctx context.Context, raw json.RawMessage, search bool) {
+	ObserveGeminiUsage(ctx, raw, false)
+	ref, ok := ctx.Value(attemptKey{}).(attemptRef)
+	if !ok {
+		return
+	}
+	var usage struct {
+		Candidates *int64 `json:"candidatesTokenCount"`
+		Details    []struct {
+			Modality   string
+			TokenCount int64
+		} `json:"candidatesTokensDetails"`
+	}
+	if json.Unmarshal(raw, &usage) != nil || usage.Candidates == nil || *usage.Candidates < 0 {
+		SkipEstimate(ctx, "missing Gemini image token counts")
+		return
+	}
+	var images int64
+	for _, detail := range usage.Details {
+		if detail.Modality == "IMAGE" {
+			if detail.TokenCount < 0 || detail.TokenCount > *usage.Candidates-images {
+				SkipEstimate(ctx, "invalid Gemini image token counts")
+				return
+			}
+			images += detail.TokenCount
+		}
+	}
+	if len(usage.Details) == 0 && !search {
+		images = *usage.Candidates
+	}
+	if search {
+		SkipEstimate(ctx, "local pricing does not cover Google Search grounding")
+	}
+	if images == 0 {
+		SkipEstimate(ctx, "missing Gemini image token breakdown")
+		return
+	}
+	ref.c.mu.Lock()
+	defer ref.c.mu.Unlock()
+	a := &ref.c.record.Attempts[ref.index]
+	a.Usage.OutputDetails.ImageTokens = ptr(images)
+}

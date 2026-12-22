@@ -13,6 +13,7 @@ type costMapModelItem struct {
 	Name                        string  `json:"name"`
 	InputCostPerToken           float64 `json:"input_cost_per_token"`
 	OutputCostPerToken          float64 `json:"output_cost_per_token"`
+	OutputCostPerImageToken     float64 `json:"output_cost_per_image_token,omitempty"`
 	CacheReadInputTokenCost     float64 `json:"cache_read_input_token_cost"`
 	CacheCreationInputTokenCost float64 `json:"cache_creation_input_token_cost"`
 	MaxTokens                   int     `json:"max_tokens"`
@@ -34,6 +35,7 @@ func AdminCostMapModels(cm *costmap.Manager) http.HandlerFunc {
 				Name:                        e.Name,
 				InputCostPerToken:           e.Spec.InputCostPerToken,
 				OutputCostPerToken:          e.Spec.OutputCostPerToken,
+				OutputCostPerImageToken:     e.Spec.OutputCostPerImageToken,
 				CacheReadInputTokenCost:     e.Spec.CacheReadInputTokenCost,
 				CacheCreationInputTokenCost: e.Spec.CacheCreationInputTokenCost,
 				MaxTokens:                   e.Spec.MaxTokens,

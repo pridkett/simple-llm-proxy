@@ -24,6 +24,11 @@ func addMediaPaths(paths *openapi3.Paths) {
 		op := mediaOperation(route.id, route.summary, route.status, route.responses)
 		op.Description = "Uses the native OpenAI request and response formats. Set the model to a configured OpenAI alias."
 		switch route.id {
+		case "generateImage", "editImage":
+			op.Description += " A native Gemini image alias accepts a prompt, n=1, response_format=b64_json and size, or aspect_ratio and image_size (1K, 2K, 4K). Optional google_search enables grounding. Gemini images do not stream."
+			if route.id == "editImage" {
+				op.Description += " For Gemini edits use multipart image or image[] files, or JSON images with base64 image_url data URLs. Supply up to 14 PNG, JPEG or WebP images totaling at most 14 MiB."
+			}
 		case "createSpeech":
 			op.Description += " An ElevenLabs text_to_speech alias is also accepted: voice is an ElevenLabs voice ID, response_format is mp3, opus or pcm, speed is 0.7-1.2, and instructions and stream_format are rejected."
 		case "transcribeAudio":
