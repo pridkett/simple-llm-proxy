@@ -64,6 +64,11 @@ func (h Media) HTTP(path string) http.HandlerFunc {
 			return
 		}
 
+		if (path == "/images/generations" || path == "/images/edits") && h.Router.TranslatedImageAlias(input.model) {
+			h.openAIToGeminiImages(w, req, path, input)
+			return
+		}
+
 		evidence := openAIAudioEvidence(path, input)
 		var response *http.Response
 		h.route(w, req, input.model, input.sessionID, openAIMediaRoute(realtime), func(ctx context.Context, d *provider.Deployment) error {

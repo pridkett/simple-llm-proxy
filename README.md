@@ -22,7 +22,7 @@ client examples are documented in [Request accounting](docs/accounting.md).
 ## Features
 
 - **OpenAI-compatible API** - Chat completions, streamed tools, and embeddings
-- **Audio and images** - OpenAI speech, transcription, images, and Realtime, plus ElevenLabs text to speech, speech to text, sound effects, music, and voice tools, with per-deployment audio pricing
+- **Audio and images** - OpenAI and Gemini image generation and editing, OpenAI speech, transcription and Realtime, plus ElevenLabs text to speech, speech to text, sound effects, music, and voice tools, with per-deployment audio pricing
 - **Multi-provider support** - Route requests to OpenAI, OpenRouter, Anthropic, and Ollama
 - **Automatic message translation** - Converts OpenAI format to Anthropic format transparently
 - **Streaming support** - Full SSE streaming for both providers
@@ -384,7 +384,7 @@ model_list:
 | POST | `/v1/messages` | Anthropic-compatible Messages to any configured chat model (streaming supported) |
 | POST | `/v1/embeddings` | Generate embeddings (compatible providers) |
 | POST | `/v1/responses` | OpenAI Responses to any configured chat model (streaming supported); background jobs and built-in tools on OpenAI deployments |
-| POST | `/v1/images/generations`, `/v1/images/edits` | OpenAI image generation and editing |
+| POST | `/v1/images/generations`, `/v1/images/edits` | OpenAI and Gemini image generation and editing |
 | POST | `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations` | OpenAI speech, file transcription, and file translation |
 | POST | `/v1/sound-generation`, `/v1/music` | ElevenLabs sound effect and music file generation |
 | POST | `/v1/text-to-speech/{voice_id}` (+ `/stream`, `/with-timestamps`, `/stream/with-timestamps`) | ElevenLabs text to speech |
@@ -402,6 +402,69 @@ All `/v1/*` endpoints accept authentication via bearer token. `/v1/messages` als
 ```bash
 curl -H "Authorization: Bearer your-app-key" http://localhost:8080/v1/models
 ```
+
+### Gemini images with the OpenAI SDK
+
+To use Nano Banana Pro, add a dedicated alias to `model_list` and set
+`GEMINI_API_KEY` on the proxy. Give the caller's proxy key access to the alias.
+If an alias also has an OpenAI media deployment, the Images endpoints keep
+using the existing OpenAI route.
+
+```yaml
+- model_name: nano-banana-pro
+  litellm_params:
+    model: gemini/gemini-3-pro-image
+    api_key: os.environ/GEMINI_API_KEY
+```
+
+Keep your existing OpenAI client's proxy base URL and proxy key. Both
+`images.generate` and `images.edit` return a single image in `data[0].b64_json`.
+The proxy uses Gemini's native [generateContent API](https://ai.google.dev/api/generate-content).
+
+```python
+import base64
+from pathlib import Path
+
+result = client.images.generate(
+    model="nano-banana-pro",
+    prompt="A watercolor of Pittsburgh's three rivers at sunrise",
+    size="1024x1024",
+)
+path = Path(f"rivers.{result.output_format}")
+path.write_bytes(base64.b64decode(result.data[0].b64_json))
+
+with path.open("rb") as source:
+    edited = client.images.edit(
+        model="nano-banana-pro",
+        image=source,
+        prompt="Keep the composition and change the season to winter",
+        extra_body={"aspect_ratio": "16:9", "image_size": "2K"},
+    )
+Path(f"winter.{edited.output_format}").write_bytes(
+    base64.b64decode(edited.data[0].b64_json)
+)
+```
+
+- Supply a prompt and optionally `n=1`, `response_format="b64_json"`, and
+  `size`. Omit `size` or use `auto` for Gemini defaults. Square sizes of
+  1024, 2048 and 4096 pixels select 1K, 2K and 4K. The OpenAI landscape
+  and portrait sizes `1536x1024` and `1024x1536` select 1K at 3:2 and 2:3.
+  [Gemini's pixel dimensions](https://ai.google.dev/gemini-api/docs/image-generation)
+  depend on the model and can differ from the requested size.
+- For more control, use `aspect_ratio` and/or `image_size` (1K, 2K, 4K)
+  in place of an explicit size. The original Gemini 2.5 Flash Image supports
+  only 1K. On supported models, `google_search=true` enables grounding.
+  The response includes `grounding_metadata` when available. Follow
+  [Google's grounding display requirements](https://ai.google.dev/gemini-api/docs/google-search).
+- Edits accept up to 14 PNG, JPEG or WebP references totaling 14 MiB.
+  Upload multipart `image` or `image[]` files, or send JSON
+  `"images":[{"image_url":"data:image/png;base64,..."}]`.
+  Remote URLs, file IDs, masks, streaming, forced output formats and
+  non-default quality, moderation or background options return HTTP 400.
+- Accounting retains native Gemini usage. Image output uses the cost map's
+  `output_cost_per_image_token` rate. Thinking uses `output_cost_per_token`.
+  Without sufficient usage or rates, or with Google Search enabled, local
+  cost is unknown. The usual upstream cost policy still applies.
 
 ### OpenAI images, audio, and Realtime
 

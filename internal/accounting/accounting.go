@@ -36,6 +36,7 @@ type InputDetails struct {
 	CacheWriteTokens *int64 `json:"cache_write_tokens"`
 }
 type OutputDetails struct {
+	ImageTokens     *int64 `json:"image_tokens,omitempty"`
 	ReasoningTokens *int64 `json:"reasoning_tokens"`
 }
 type Cost struct {
@@ -64,13 +65,14 @@ type Component struct {
 	Amount string `json:"amount"`
 }
 type Pricing struct {
-	Revision   string  `json:"revision"`
-	Source     string  `json:"source"`
-	Key        string  `json:"key,omitempty"`
-	Input      *string `json:"input_per_token"`
-	Output     *string `json:"output_per_token"`
-	CacheRead  *string `json:"cache_read_per_token"`
-	CacheWrite *string `json:"cache_write_per_token"`
+	ImageOutput *string `json:"image_output_per_token,omitempty"`
+	Revision    string  `json:"revision"`
+	Source      string  `json:"source"`
+	Key         string  `json:"key,omitempty"`
+	Input       *string `json:"input_per_token"`
+	Output      *string `json:"output_per_token"`
+	CacheRead   *string `json:"cache_read_per_token"`
+	CacheWrite  *string `json:"cache_write_per_token"`
 }
 type Attempt struct {
 	nativeCaptured   bool
@@ -175,10 +177,18 @@ func (c *Collector) Begin(ctx context.Context, provider, proxyModel, actualModel
 	}
 	a := Attempt{Provider: provider, Model: actualModel, DeploymentKey: deploymentKey, Pool: pool, Policy: policy, Status: "pending", Usage: Usage{Source: "unknown"}, Cost: Cost{Currency: "USD", Source: "unknown"}}
 	if cm != nil {
-		spec := cm.GetEffectiveSpec(proxyModel, []string{actualModel})
+		candidates := []string{actualModel}
+		if provider == "gemini" {
+			name := strings.TrimPrefix(actualModel, "models/")
+			candidates = []string{"gemini/" + name, name}
+		}
+		spec := cm.GetEffectiveSpec(proxyModel, candidates)
 		if spec.Found {
 			a.Pricing = &Pricing{Source: spec.Source, Key: spec.Key, Input: pricedRate(spec.Spec, "input_cost_per_token", spec.Spec.InputCostPerToken), Output: pricedRate(spec.Spec, "output_cost_per_token", spec.Spec.OutputCostPerToken), CacheRead: pricedRate(spec.Spec, "cache_read_input_token_cost", spec.Spec.CacheReadInputTokenCost), CacheWrite: pricedRate(spec.Spec, "cache_creation_input_token_cost", spec.Spec.CacheCreationInputTokenCost)}
 
+			if spec.Spec.OutputCostPerImageToken > 0 || spec.Spec.KnownRates["output_cost_per_image_token"] {
+				a.Pricing.ImageOutput = pricedRate(spec.Spec, "output_cost_per_image_token", spec.Spec.OutputCostPerImageToken)
+			}
 			data, _ := json.Marshal(a.Pricing)
 			a.Pricing.Revision = fmt.Sprintf("%x", sha256.Sum256(data))
 		}
@@ -528,7 +538,15 @@ func aggregateUsage(r *Record) {
 	if len(r.Attempts) == 0 {
 		return
 	}
-	fields := []func(*Usage) **int64{func(u *Usage) **int64 { return &u.InputTokens }, func(u *Usage) **int64 { return &u.OutputTokens }, func(u *Usage) **int64 { return &u.TotalTokens }, func(u *Usage) **int64 { return &u.InputDetails.CacheReadTokens }, func(u *Usage) **int64 { return &u.InputDetails.CacheWriteTokens }, func(u *Usage) **int64 { return &u.OutputDetails.ReasoningTokens }}
+	fields := []func(*Usage) **int64{
+		func(u *Usage) **int64 { return &u.InputTokens },
+		func(u *Usage) **int64 { return &u.OutputTokens },
+		func(u *Usage) **int64 { return &u.TotalTokens },
+		func(u *Usage) **int64 { return &u.InputDetails.CacheReadTokens },
+		func(u *Usage) **int64 { return &u.InputDetails.CacheWriteTokens },
+		func(u *Usage) **int64 { return &u.OutputDetails.ReasoningTokens },
+		func(u *Usage) **int64 { return &u.OutputDetails.ImageTokens },
+	}
 	for _, field := range fields {
 		var n int64
 		all := true
@@ -588,15 +606,29 @@ func price(a *Attempt) {
 		if a.Usage.InputDetails.CacheWriteTokens != nil {
 			write = *a.Usage.InputDetails.CacheWriteTokens
 		}
-		if cached <= input && write <= input-cached && input >= 0 && *a.Usage.OutputTokens >= 0 && cached >= 0 && write >= 0 {
+		output := *a.Usage.OutputTokens
+		var images int64
+		if v := a.Usage.OutputDetails.ImageTokens; v != nil {
+			images = *v
+		}
+		if cached <= input && write <= input-cached && input >= 0 && images >= 0 && output >= images && cached >= 0 && write >= 0 {
 			specs := []struct {
 				name   string
 				tokens int64
 				rate   *string
-			}{{"input", input - cached - write, p.Input}, {"output", *a.Usage.OutputTokens, p.Output}, {"cache_read", cached, p.CacheRead}, {"cache_write", write, p.CacheWrite}}
+			}{
+				{"input", input - cached - write, p.Input},
+				{"output", output - images, p.Output},
+				{"image_output", images, p.ImageOutput},
+				{"cache_read", cached, p.CacheRead},
+				{"cache_write", write, p.CacheWrite},
+			}
 			valid := true
 			var amounts []string
 			for _, s := range specs {
+				if s.name == "image_output" && s.tokens == 0 {
+					continue
+				}
 				if s.rate == nil {
 					if s.tokens == 0 {
 						continue

@@ -21,6 +21,7 @@ type ModelSpec struct {
 	MaxInputTokens                  int             `json:"max_input_tokens"`
 	MaxOutputTokens                 int             `json:"max_output_tokens"`
 	InputCostPerToken               float64         `json:"input_cost_per_token"`
+	OutputCostPerImageToken         float64         `json:"output_cost_per_image_token,omitempty"`
 	OutputCostPerToken              float64         `json:"output_cost_per_token"`
 	CacheReadInputTokenCost         float64         `json:"cache_read_input_token_cost"`
 	CacheCreationInputTokenCost     float64         `json:"cache_creation_input_token_cost"`
@@ -172,6 +173,7 @@ func parseModelSpec(entry map[string]interface{}) ModelSpec {
 		MaxInputTokens:                  asInt(entry["max_input_tokens"]),
 		MaxOutputTokens:                 asInt(entry["max_output_tokens"]),
 		InputCostPerToken:               asFloat(entry["input_cost_per_token"]),
+		OutputCostPerImageToken:         asFloat(entry["output_cost_per_image_token"]),
 		OutputCostPerToken:              asFloat(entry["output_cost_per_token"]),
 		CacheReadInputTokenCost:         asFloat(entry["cache_read_input_token_cost"]),
 		CacheCreationInputTokenCost:     asFloat(entry["cache_creation_input_token_cost"]),
@@ -328,7 +330,7 @@ func (m *Manager) GetEffectiveSpec(proxyModel string, candidateActualModels []st
 	return EffectiveSpecResult{}
 }
 
-var rateFields = []string{"input_cost_per_token", "output_cost_per_token", "cache_read_input_token_cost", "cache_creation_input_token_cost"}
+var rateFields = []string{"input_cost_per_token", "output_cost_per_token", "output_cost_per_image_token", "cache_read_input_token_cost", "cache_creation_input_token_cost"}
 
 func knownRates(entry map[string]interface{}) map[string]bool {
 	result := make(map[string]bool, len(rateFields))

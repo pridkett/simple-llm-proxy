@@ -74,3 +74,16 @@ type CreditMeterProvider interface {
 type AudioGenerationProvider interface {
 	GenerateAudio(ctx context.Context, req AudioRequest) (*http.Response, error)
 }
+
+// ImageGenerationProvider translates a single OpenAI Images operation to
+// native image generation. Edits supply reference images in request order.
+type ImageGenerationProvider interface {
+	GenerateImage(context.Context, string, ImageRequest) (*http.Response, error)
+}
+
+type ImageRequest struct {
+	Prompt                 string
+	Images                 [][]byte
+	AspectRatio, ImageSize string
+	GoogleSearch           bool
+}

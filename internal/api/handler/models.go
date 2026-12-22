@@ -234,6 +234,7 @@ func buildModelDetailResponse(modelName string, cm *costmap.Manager, candidates 
 			MaxOutputTokens:                 s.MaxOutputTokens,
 			InputCostPerToken:               s.InputCostPerToken,
 			OutputCostPerToken:              s.OutputCostPerToken,
+			OutputCostPerImageToken:         s.OutputCostPerImageToken,
 			CacheReadInputTokenCost:         s.CacheReadInputTokenCost,
 			CacheCreationInputTokenCost:     s.CacheCreationInputTokenCost,
 			LiteLLMProvider:                 s.LiteLLMProvider,
